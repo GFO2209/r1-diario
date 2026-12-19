@@ -1,0 +1,124 @@
+{
+  "formato": "residencia-questoes",
+  "versao": 1,
+  "prova": {
+    "instituicao": "enare",
+    "banca": null,
+    "processo": "Prova de teste",
+    "ano": 2024,
+    "tipo": null,
+    "fonte": {
+      "tipo": "arquivo_usuario",
+      "url": null,
+      "observacao": "Extraído de prova-teste.pdf"
+    },
+    "gabarito": "definitivo"
+  },
+  "questoes": [
+    {
+      "numero": 1,
+      "enunciado": "Homem de 60 anos com dor torácica há 2 horas e supradesnivelamento do segmento ST em parede inferior. Qual a conduta inicial mais adequada para reperfusão quando a angioplastia primária está disponível em até 90 minutos?",
+      "alternativas": {
+        "A": "Angioplastia primária.",
+        "B": "Trombólise com estreptoquinase.",
+        "C": "Observação clínica.",
+        "D": "Cintilografia miocárdica.",
+        "E": "Teste ergométrico."
+      },
+      "gabarito": "A",
+      "area": "clinica",
+      "assunto": "Cardiologia",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 2,
+      "enunciado": "Mulher de 30 anos com poliúria, polidipsia e glicemia de jejum de 250 mg/dL em duas ocasiões. O diagnóstico é de diabetes. A respeito da cetoacidose, assinale a correta.",
+      "alternativas": {
+        "A": "Ocorre só no tipo 2.",
+        "B": "Cursa com acidose metabólica de ânion gap aumentado.",
+        "C": "Tem pH sempre normal.",
+        "D": "Dispensa hidratação.",
+        "E": "Não altera o potássio corporal total."
+      },
+      "gabarito": "B",
+      "area": "clinica",
+      "assunto": "Endocrinologia",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 3,
+      "enunciado": "Observe a figura a seguir, que mostra um traçado. Sobre esse achado, é correto afirmar:",
+      "alternativas": {
+        "A": "Sugere hipercalemia.",
+        "B": "Sugere hipocalcemia.",
+        "C": "É normal.",
+        "D": "Indica hipotermia.",
+        "E": "Indica hipocalemia."
+      },
+      "gabarito": "ANULADA",
+      "area": "clinica",
+      "assunto": "Nefrologia",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 4,
+      "enunciado": "Paciente de 40 anos, vítima de queda de 5 metros, chega com Glasgow 7. A prioridade no atendimento inicial é:",
+      "alternativas": {
+        "A": "Via aérea com proteção da coluna cervical.",
+        "B": "Tomografia de crânio.",
+        "C": "Radiografia de bacia.",
+        "D": "Analgesia.",
+        "E": "Sondagem vesical."
+      },
+      "gabarito": "A",
+      "area": "cirurgia",
+      "assunto": "Trauma",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 5,
+      "enunciado": "Sobre a hérnia inguinal direta, assinale a alternativa correta:",
+      "alternativas": {
+        "A": "É lateral aos vasos epigástricos.",
+        "B": "Passa pelo triângulo de Hesselbach.",
+        "C": "É sempre congênita.",
+        "D": "Passa pelo canal femoral.",
+        "E": "Ocorre na linha semilunar."
+      },
+      "gabarito": "B",
+      "area": "cirurgia",
+      "assunto": "Hérnias e parede abdominal",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 6,
+      "enunciado": "Qual o principal agente da bronquiolite viral aguda?",
+      "alternativas": {
+        "A": "VSR",
+        "B": "Adenovírus",
+        "C": "Rinovírus",
+        "D": "Influenza",
+        "E": "Metapneumovírus"
+      },
+      "gabarito": "A",
+      "area": "pediatria",
+      "assunto": "Infecções respiratórias",
+      "origem": "nao_confirmada"
+    },
+    {
+      "numero": 7,
+      "enunciado": "Um ensaio mostrou risco de 20% no controle e 15% no tratamento. O NNT é:",
+      "alternativas": {
+        "A": "5",
+        "B": "20",
+        "C": "25",
+        "D": "4",
+        "E": "0,05"
+      },
+      "gabarito": "B",
+      "area": "preventiva",
+      "assunto": "Medicina baseada em evidências",
+      "origem": "nao_confirmada"
+    }
+  ]
+}

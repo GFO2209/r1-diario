@@ -1,0 +1,133 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-series-1: var(--series-1);
+  --color-series-track: var(--series-track);
+}
+
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ed;
+  --line: #e4e4e0;
+  --ink: #1d1d1b;
+  --muted: #6b6b66;
+  --faint: #9a9a94;
+  --accent: #1f6f5c;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f1ec;
+  --ok: #1e7a46;
+  --ok-soft: #e5f4ea;
+  --bad: #b3261e;
+  --bad-soft: #fbe9e7;
+  --warn: #8a5a00;
+  --warn-soft: #fdf3dc;
+  /* gráficos (validado: faixa de luminosidade, croma e contraste ≥ 3:1 sobre a superfície) */
+  --series-1: #00806a;
+  --series-track: #d3ebe4;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #161616;
+  --surface: #1f1f1e;
+  --surface-2: #2a2a28;
+  --line: #333331;
+  --ink: #ececea;
+  --muted: #a3a39e;
+  --faint: #75756f;
+  --accent: #5cc2a5;
+  --accent-ink: #0d211b;
+  --accent-soft: #1d3530;
+  --ok: #5fc98a;
+  --ok-soft: #1b3324;
+  --bad: #f2867d;
+  --bad-soft: #3b1f1d;
+  --warn: #e7b85a;
+  --warn-soft: #3a2e14;
+  --series-1: #2fae8b;
+  --series-track: #213d36;
+  --grid: #303030;
+  --axis: #474747;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* Áreas seguras do iPhone (notch / barra inicial) */
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bottom-safe {
+  bottom: env(safe-area-inset-bottom);
+}
+
+.stem {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.stem table {
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.9em;
+}
+.stem td,
+.stem th {
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.5rem;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
