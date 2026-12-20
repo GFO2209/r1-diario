@@ -154,5 +154,6 @@ function traduz(msg: string) {
   if (/password should be/i.test(msg)) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (/email not confirmed/i.test(msg)) return 'Confirme seu e-mail pelo link enviado antes de entrar.';
   if (/rate limit/i.test(msg)) return 'Muitas tentativas. Aguarde alguns minutos.';
+  if (/signups? not allowed|signup.*disabled/i.test(msg)) return 'Novos cadastros estão fechados neste app. Se você já tem conta, use "Entrar".';
   return msg;
 }
