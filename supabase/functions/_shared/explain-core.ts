@@ -203,12 +203,38 @@ export interface ExplainDeps {
   recordUsage(row: { user_id: string; question_id: string; model: string; input_tokens: number; output_tokens: number; cached: boolean }): Promise<void>;
   saveExplanation(row: { question_id: string; content_hash: string; prompt_version: string; model: string; payload: ExplanationPayload }): Promise<void>;
   generate(q: QuestionForAI): Promise<GenerateResult>;
-  config: { dailyLimitPerUser: number; globalDailyLimit: number; configured: boolean };
+  config: { dailyLimitPerUser: number; globalDailyLimit: number; configured: boolean; keyShapeOk?: boolean };
 }
 
 export type ExplainResponse =
   | { status: 200; body: { explanation: ExplanationPayload; model: string; cached: boolean; promptVersion: string; createdAt: string } }
   | { status: 400 | 401 | 404 | 422 | 429 | 502 | 503; body: { error: string; code: string } };
+
+/** Limpa a chave colada nos secrets: espaços, quebras de linha, aspas e prefixos copiados por engano. */
+export function cleanApiKey(raw: string | undefined | null): string {
+  let k = (raw ?? '').trim();
+  k = k.replace(/^ANTHROPIC_API_KEY\s*=\s*/i, '').trim();
+  k = k.replace(/^(["'`])(.*)\1$/s, '$2').trim();
+  k = k.replace(/^Bearer\s+/i, '').trim();
+  return k;
+}
+
+/** Traduz falhas da API da Anthropic em códigos que o app explica ao usuário (sem expor a chave). */
+/** Só o formato (nunca o valor): ajuda a distinguir chave de API de outro token colado por engano. */
+export const looksLikeApiKey = (k: string) => /^sk-ant-api\d{2}-[A-Za-z0-9_-]{20,}$/.test(k);
+
+export function classifyAiError(e: unknown, keyShapeOk = true): { code: 'ai_auth' | 'ai_billing' | 'ai_error'; error: string } {
+  const msg = e instanceof Error ? e.message : String(e);
+  const status = typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : null;
+  if (status === 401 || status === 403 || /authentication_error|permission_error|invalid (bearer token|x-api-key)/i.test(msg)) {
+    const hint = keyShapeOk ? '' : ' O valor salvo não tem o formato de uma chave de API do Console da Anthropic (sk-ant-api…).';
+    return { code: 'ai_auth', error: `A chave da IA configurada no servidor foi recusada pela Anthropic (inválida, revogada ou sem permissão).${hint}` };
+  }
+  if (/credit balance|billing|insufficient.*(credit|funds)/i.test(msg)) {
+    return { code: 'ai_billing', error: 'A conta da Anthropic usada pelo servidor está sem créditos.' };
+  }
+  return { code: 'ai_error', error: `Falha ao gerar a explicação: ${msg}` };
+}
 
 export async function handleExplain(deps: ExplainDeps, authorization: string | null, body: unknown): Promise<ExplainResponse> {
   const userId = await deps.getUserId(authorization);
@@ -235,7 +261,7 @@ export async function handleExplain(deps: ExplainDeps, authorization: string | n
   try {
     gen = await deps.generate(q);
   } catch (e) {
-    return { status: 502, body: { code: 'ai_error', error: `Falha ao gerar a explicação: ${(e as Error).message}` } };
+    return { status: 502, body: classifyAiError(e, deps.config.keyShapeOk ?? true) };
   }
   const payload = finalizeExplanation(gen.model, q, gen.searchUrls);
   await deps.saveExplanation({ question_id: q.id, content_hash: q.contentHash, prompt_version: PROMPT_VERSION, model: gen.modelId, payload });

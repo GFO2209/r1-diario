@@ -3,7 +3,7 @@
 // AI_DAILY_LIMIT_PER_USER, AI_GLOBAL_DAILY_LIMIT, ALLOWED_ORIGIN.
 import { createClient } from '@supabase/supabase-js';
 import { makeGenerator } from '../_shared/claude.ts';
-import { handleExplain, type ExplainDeps, type Letter, type QuestionForAI } from '../_shared/explain-core.ts';
+import { cleanApiKey, handleExplain, looksLikeApiKey, type ExplainDeps, type Letter, type QuestionForAI } from '../_shared/explain-core.ts';
 
 const env = (k: string, d = '') => Deno.env.get(k) ?? d;
 
@@ -23,7 +23,7 @@ function startOfDayBrasilia(now = new Date()): string {
 
 const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 
-const apiKey = env('ANTHROPIC_API_KEY');
+const apiKey = cleanApiKey(env('ANTHROPIC_API_KEY'));
 const generate = apiKey
   ? makeGenerator({
       apiKey,
@@ -108,6 +108,7 @@ const deps: ExplainDeps = {
   generate,
   config: {
     configured: !!apiKey,
+    keyShapeOk: looksLikeApiKey(apiKey),
     dailyLimitPerUser: Number(env('AI_DAILY_LIMIT_PER_USER', '30')),
     globalDailyLimit: Number(env('AI_GLOBAL_DAILY_LIMIT', '500')),
   },

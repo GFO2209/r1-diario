@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildUserPrompt,
+  classifyAiError,
+  cleanApiKey,
+  looksLikeApiKey,
   extractJsonObject,
   finalizeExplanation,
   handleExplain,
@@ -103,5 +106,27 @@ describe('explicação por IA — fluxo do servidor', () => {
     expect(r.status).toBe(200);
     expect(r.status === 200 && r.body.cached).toBe(true);
     expect(d.state.calls).toBe(0);
+  });
+});
+
+describe('explicação por IA — chave e erros da API', () => {
+  it('limpa a chave colada com espaços, aspas ou prefixos', () => {
+    expect(cleanApiKey('  sk-ant-api03-abc\n')).toBe('sk-ant-api03-abc');
+    expect(cleanApiKey('"sk-ant-api03-abc"')).toBe('sk-ant-api03-abc');
+    expect(cleanApiKey('ANTHROPIC_API_KEY=sk-ant-api03-abc')).toBe('sk-ant-api03-abc');
+    expect(cleanApiKey('Bearer sk-ant-api03-abc')).toBe('sk-ant-api03-abc');
+    expect(cleanApiKey(undefined)).toBe('');
+  });
+  it('chave recusada e falta de crédito viram mensagens claras, sem repetir a chave', async () => {
+    const authErr = Object.assign(new Error('401 Invalid bearer token (type: authentication_error)'), { status: 401 });
+    expect(classifyAiError(authErr).code).toBe('ai_auth');
+    expect(classifyAiError(new Error('400 Your credit balance is too low to access the Anthropic API')).code).toBe('ai_billing');
+    expect(classifyAiError(new Error('overloaded')).code).toBe('ai_error');
+    expect(classifyAiError(authErr, false).error).toMatch(/formato/);
+    expect(looksLikeApiKey('sk-ant-api03-' + 'a'.repeat(40))).toBe(true);
+    expect(looksLikeApiKey('sk-ant-oat01-' + 'a'.repeat(40))).toBe(false);
+    const r = await handleExplain(deps({ generate: async () => { throw authErr; } }), 'Bearer ok', { questionId: 'q1' });
+    expect(r.status).toBe(502);
+    expect(r.status === 502 && r.body.code).toBe('ai_auth');
   });
 });

@@ -44,6 +44,8 @@ const ERROR_TEXT: Record<string, string> = {
   no_answer_key: 'Questão sem gabarito oficial: a IA não presume respostas.',
   not_found: 'Questão não encontrada no servidor (ainda não sincronizada ou não publicada).',
   ai_error: 'A IA não conseguiu gerar uma explicação confiável agora. Tente novamente.',
+  ai_auth: 'A chave da IA no servidor foi recusada. Quem administra o app precisa atualizar ANTHROPIC_API_KEY no Supabase.',
+  ai_billing: 'A conta da IA está sem créditos. Quem administra o app precisa recarregar o saldo na Anthropic.',
   network: 'Sem conexão com o servidor.',
 };
 
