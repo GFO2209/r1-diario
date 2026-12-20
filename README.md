@@ -220,7 +220,8 @@ Se a sua versão local do Deno recusar pacotes muito recentes ao rodar `deno che
 O workflow `.github/workflows/pages.yml` roda os testes, gera o build e publica a cada push na `main`:
 
 1. Em *Settings → Pages*, escolha **GitHub Actions** como fonte.
-2. Em *Settings → Secrets and variables → Actions → Variables*, crie `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (a chave publishable). São variáveis, não segredos, porque vão para o JavaScript público de qualquer forma.
+2. O workflow já traz o endereço e a chave publishable do projeto Supabase deste app. Para usar outro projeto, crie em *Settings → Secrets and variables → Actions → Variables* as variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`, que têm prioridade. São variáveis, não segredos, porque vão para o JavaScript público de qualquer forma.
+   - Repositório privado só publica no Pages com GitHub Pro, Team ou Enterprise; no plano gratuito, o repositório precisa ser público. O site publicado é sempre público.
 3. O build usa `VITE_BASE=/<nome-do-repositório>/`, copia `index.html` para `404.html` (para os links diretos funcionarem) e o app fica em `https://<usuário>.github.io/<repositório>/`.
 4. No Supabase, ajuste *Site URL*/*Redirect URLs* para esse endereço e o segredo `ALLOWED_ORIGIN` da função para `https://<usuário>.github.io`.
 

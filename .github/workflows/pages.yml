@@ -1,6 +1,8 @@
 # Testa, compila e publica o PWA no GitHub Pages a cada push na branch main.
-# Variáveis opcionais do repositório (Settings → Secrets and variables → Actions → Variables):
-#   VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY — ligam conta, sincronização e IA.
+# Conta, sincronização e IA usam o projeto Supabase abaixo. Para trocar de projeto, crie as variáveis
+# VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY em Settings → Secrets and variables → Actions → Variables.
+# Os dois valores são públicos por natureza (vão para o JavaScript do site); o acesso aos dados é
+# protegido pelas políticas RLS do banco. Nunca coloque aqui a chave service_role/secret.
 name: Publicar no GitHub Pages
 
 on:
@@ -32,8 +34,8 @@ jobs:
         run: npm run build
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://sujcapccrtdiarpoufwe.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_azD2gVB4-T4r_i689dUehw_n57lvxfF' }}
       # Links diretos (ex.: /simulados) abrem o app mesmo sem o service worker instalado.
       - run: cp dist/index.html dist/404.html && touch dist/.nojekyll
       - uses: actions/upload-pages-artifact@v3
