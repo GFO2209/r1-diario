@@ -21,8 +21,8 @@ Sem configurar nada, o app funciona 100% no aparelho (IndexedDB): configuração
 
 | Comando | O que cobre |
 |---|---|
-| `npm test` | 46 testes (Vitest): seleção do simulado (cotas por área, prioridade de instituições, inéditas, erradas, dificuldade, quase-duplicatas, nunca vazio), estatísticas, revisão espaçada, parser de PDF e gabarito, deduplicação, regras da IA (gabarito oficial, referências), motor de sincronização |
-| `npm run e2e` | 14 testes Playwright (iPhone 14 + desktop): onboarding → simulado → correção → desempenho; autosave após recarregar; banco vazio; tema; importação de PDF real com imagem; JSON da linha de comando + duplicatas; uso offline com service worker. Com `E2E_BASE=/r1-diario/ npm run e2e` o mesmo conjunto roda com o app num subcaminho, como no GitHub Pages |
+| `npm test` | 52 testes (Vitest): seleção do simulado (cotas por área, prioridade de instituições, inéditas, erradas, dificuldade, quase-duplicatas, nunca vazio), estatísticas, revisão espaçada, parser de PDF e gabarito, deduplicação, regras da IA (gabarito oficial, referências), motor de sincronização |
+| `npm run e2e` | 18 testes Playwright (iPhone 14 + desktop): onboarding → simulado → correção → desempenho; autosave após recarregar; banco vazio; tema; importação de PDF real com imagem; JSON da linha de comando + duplicatas; prova preparada por IA (instruções, JSON colado, explicação exibida, gabarito preservado, reimportação que completa explicações); uso offline com service worker. Com `E2E_BASE=/r1-diario/ npm run e2e` o mesmo conjunto roda com o app num subcaminho, como no GitHub Pages |
 | `supabase/tests/rls_test.sql` | Políticas de segurança no Postgres (ver "Banco de dados") |
 
 ## Estrutura
@@ -134,6 +134,35 @@ Os modelos podem ser baixados em **Importar arquivo**. JSON:
 - `gabarito` aceita `"A"`…`"E"`, `"ANULADA"` ou `null`.
 - Áreas válidas: `clinica`, `cirurgia`, `go`, `pediatria`, `preventiva`.
 - CSV, separado por `;` ou `,`: `numero;enunciado;a;b;c;d;e;gabarito;area;assunto;dificuldade`. Os dados da prova vão no formulário.
+
+### Provas preparadas por IA, já com explicações
+
+Para não depender da IA do servidor (que cobra por explicação), dá para pedir a uma IA de chat (Claude, ChatGPT…) que transforme o PDF da prova num arquivo pronto, com gabarito e explicação de cada questão:
+
+1. Em **Perfil → Importar e gerenciar provas → Importar JSON ou CSV**, toque em **Copiar instruções para a IA**. As instruções trazem as regras, o modelo do arquivo e os identificadores de instituições e bancas cadastrados no app.
+2. Cole no chat e anexe o PDF da prova e o do **gabarito oficial**.
+3. Cole a resposta no campo **"…ou cole aqui o JSON devolvido pela IA"**, ou envie o arquivo `.json`. Texto antes e depois do JSON e cercas de código são ignorados. Prova longa vem em partes de até 10 questões; cada parte entra na mesma prova.
+4. Revise e publique como em qualquer importação.
+
+Cada questão pode trazer `"tem_figura": true` e um bloco `explicacao`:
+
+```json
+"explicacao": {
+  "resposta_considerada": "C",
+  "tema": "...", "raciocinio_clinico": "...", "por_que_correta": "...",
+  "alternativas": { "A": "por que está errada e o erro conceitual", "B": "...", "C": "Correta: ...", "D": "...", "E": "..." },
+  "pontos_chave": ["..."], "divergencia_gabarito": null, "ambiguidade": null,
+  "referencias": ["Nome da diretriz (entidade, ano)"], "confianca": "alta"
+}
+```
+
+No topo do arquivo, `autor_explicacoes` diz quem escreveu as explicações, e `parte` (ex.: `"1 de 6"`) identifica a parte. O app confere o que a IA devolveu:
+
+- **O gabarito oficial manda.** Explicação cuja `resposta_considerada` difere do gabarito é descartada, com aviso na revisão. O mesmo vale para questão sem gabarito, ou anulada com explicação que elege uma alternativa. Trocar o gabarito na revisão invalida a explicação, e uma explicação que não bate com o gabarito atual nunca é exibida.
+- **Origem:** o arquivo não marca questão como oficial sozinho; isso só acontece quando você confirma a fonte na revisão.
+- **Figuras:** questão com `tem_figura` fica como rascunho até você anexar a imagem (por exemplo, um print do PDF).
+- **Exibição:** a explicação aparece marcada como **"IA externa · não verificada"**, com o autor e as referências como "não verificadas". Questões com explicação importada não chamam a IA do servidor automaticamente; o botão para gerar outra continua disponível se a chave estiver configurada.
+- **Questões que já existem:** reimportar a mesma prova com explicações adiciona a explicação às questões idênticas que ainda não tinham nenhuma, sem duplicá-las.
 
 ### Direitos autorais
 

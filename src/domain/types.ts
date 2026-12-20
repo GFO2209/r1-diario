@@ -63,9 +63,26 @@ export type QuestionOrigin =
 /** Comentário manual (do material importado ou autoral). Explicações de IA ficam em Explanation. */
 export interface ManualCommentary {
   author: string;
+  /** Comentário livre; na explicação importada de IA externa, é o resumo do tema. */
   text: string;
   perOption?: Partial<Record<Letter, string>>;
   references?: string[];
+  /** 'ia_externa': explicação completa preparada fora do app (ex.: no chat de uma IA) e importada com a prova. */
+  kind?: 'manual' | 'ia_externa';
+  /** Gabarito que a explicação considerou (null em questão anulada). Se não bater com o gabarito oficial, não é exibida. */
+  answer?: Letter | null;
+  reasoning?: string;
+  whyCorrect?: string | null;
+  keyPoints?: string[];
+  divergence?: string | null;
+  ambiguity?: string | null;
+  confidence?: 'alta' | 'media' | 'baixa' | null;
+}
+
+/** A explicação importada só vale para o gabarito oficial atual da questão. */
+export function importedExplanationMatches(c: ManualCommentary, q: { correct: Letter | null; annulled: boolean }): boolean {
+  if (c.kind !== 'ia_externa') return true;
+  return q.annulled ? (c.answer ?? null) === null : !!q.correct && c.answer === q.correct;
 }
 
 export interface Question {

@@ -1,0 +1,157 @@
+{
+  "formato": "residencia-questoes",
+  "versao": 1,
+  "autor_explicacoes": "IA de teste (questões autorais do teste automatizado)",
+  "parte": "1 de 1",
+  "prova": {
+    "instituicao": "enare",
+    "banca": "fgv",
+    "processo": "Prova de teste preparada por IA",
+    "ano": 2025,
+    "fonte": {
+      "tipo": "arquivo_usuario",
+      "url": null,
+      "observacao": "Questões autorais de teste, não oficiais"
+    },
+    "gabarito": "definitivo"
+  },
+  "questoes": [
+    {
+      "numero": 1,
+      "enunciado": "TESTE IA 1. Homem de 58 anos com dor torácica em aperto há 2 horas. O ECG mostra supradesnivelamento do segmento ST de V1 a V4, e o hospital tem hemodinâmica com tempo porta-balão estimado de 60 minutos. Qual é a estratégia de reperfusão mais adequada?",
+      "alternativas": {
+        "A": "Trombólise com alteplase e observação clínica",
+        "B": "Angioplastia primária",
+        "C": "Cirurgia de revascularização miocárdica de urgência",
+        "D": "Anticoagulação isolada e cateterismo eletivo em 72 horas",
+        "E": "Teste ergométrico após estabilização"
+      },
+      "gabarito": "B",
+      "area": "clinica",
+      "assunto": "Cardiologia",
+      "dificuldade": "media",
+      "tem_figura": false,
+      "explicacao": {
+        "resposta_considerada": "B",
+        "tema": "Reperfusão no infarto com supradesnivelamento do segmento ST.",
+        "raciocinio_clinico": "Dor típica há 2 horas com supra de ST em parede anterior define IAM com supra; com hemodinâmica disponível em tempo adequado, a angioplastia primária é a estratégia de escolha.",
+        "por_que_correta": "A angioplastia primária reduz mortalidade e reinfarto em relação à trombólise quando feita dentro do tempo recomendado.",
+        "alternativas": {
+          "A": "A trombólise fica reservada para quando a angioplastia não pode ser feita a tempo; o erro é tratá-la como equivalente.",
+          "B": "Correta: angioplastia primária com tempo porta-balão adequado.",
+          "C": "A cirurgia de revascularização não é a reperfusão inicial de rotina no IAM com supra.",
+          "D": "Adiar o cateterismo perde o benefício da reperfusão precoce.",
+          "E": "Teste ergométrico é contraindicado na fase aguda do infarto."
+        },
+        "pontos_chave": [
+          "IAM com supra: reperfundir o quanto antes",
+          "Angioplastia primária é preferível quando disponível a tempo"
+        ],
+        "divergencia_gabarito": null,
+        "ambiguidade": null,
+        "referencias": [],
+        "confianca": "alta"
+      }
+    },
+    {
+      "numero": 2,
+      "enunciado": "TESTE IA 2. Mulher de 62 anos com o mesmo quadro clínico, em hospital com hemodinâmica disponível. Qual é a conduta inicial de reperfusão?",
+      "alternativas": {
+        "A": "Trombólise com alteplase e observação clínica",
+        "B": "Angioplastia primária",
+        "C": "Cirurgia de revascularização miocárdica de urgência",
+        "D": "Anticoagulação isolada e cateterismo eletivo em 72 horas",
+        "E": "Teste ergométrico após estabilização"
+      },
+      "gabarito": "A",
+      "area": "clinica",
+      "assunto": "Cardiologia",
+      "dificuldade": "media",
+      "tem_figura": false,
+      "explicacao": {
+        "resposta_considerada": "C",
+        "tema": "Reperfusão no infarto com supradesnivelamento do segmento ST.",
+        "raciocinio_clinico": "Dor típica há 2 horas com supra de ST em parede anterior define IAM com supra; com hemodinâmica disponível em tempo adequado, a angioplastia primária é a estratégia de escolha.",
+        "por_que_correta": "A angioplastia primária reduz mortalidade e reinfarto em relação à trombólise quando feita dentro do tempo recomendado.",
+        "alternativas": {
+          "A": "A trombólise fica reservada para quando a angioplastia não pode ser feita a tempo; o erro é tratá-la como equivalente.",
+          "B": "Correta: angioplastia primária com tempo porta-balão adequado.",
+          "C": "A cirurgia de revascularização não é a reperfusão inicial de rotina no IAM com supra.",
+          "D": "Adiar o cateterismo perde o benefício da reperfusão precoce.",
+          "E": "Teste ergométrico é contraindicado na fase aguda do infarto."
+        },
+        "pontos_chave": [
+          "IAM com supra: reperfundir o quanto antes",
+          "Angioplastia primária é preferível quando disponível a tempo"
+        ],
+        "divergencia_gabarito": null,
+        "ambiguidade": null,
+        "referencias": [],
+        "confianca": "alta"
+      }
+    },
+    {
+      "numero": 3,
+      "enunciado": "TESTE IA 3. Observe o eletrocardiograma abaixo. [FIGURA] Qual é o diagnóstico?",
+      "alternativas": {
+        "A": "Fibrilação atrial",
+        "B": "Flutter atrial",
+        "C": "Taquicardia sinusal",
+        "D": "Bloqueio atrioventricular total"
+      },
+      "gabarito": "ANULADA",
+      "area": "clinica",
+      "assunto": "Cardiologia",
+      "dificuldade": "media",
+      "tem_figura": true,
+      "explicacao": {
+        "resposta_considerada": null,
+        "tema": "Interpretação de ECG.",
+        "raciocinio_clinico": "A questão foi anulada; o traçado não permitia uma única resposta.",
+        "alternativas": {
+          "A": "…",
+          "B": "…",
+          "C": "…",
+          "D": "…"
+        },
+        "referencias": []
+      }
+    },
+    {
+      "numero": 4,
+      "enunciado": "TESTE IA 4. Paciente de 70 anos com dispneia aos esforços e sopro sistólico em foco aórtico. Qual é o exame inicial?",
+      "alternativas": {
+        "A": "Ecocardiograma transtorácico",
+        "B": "Cateterismo cardíaco",
+        "C": "Ressonância cardíaca",
+        "D": "Tomografia de tórax"
+      },
+      "gabarito": null,
+      "area": "clinica",
+      "assunto": "Cardiologia",
+      "dificuldade": "media",
+      "tem_figura": false,
+      "explicacao": {
+        "resposta_considerada": "B",
+        "tema": "Reperfusão no infarto com supradesnivelamento do segmento ST.",
+        "raciocinio_clinico": "Dor típica há 2 horas com supra de ST em parede anterior define IAM com supra; com hemodinâmica disponível em tempo adequado, a angioplastia primária é a estratégia de escolha.",
+        "por_que_correta": "A angioplastia primária reduz mortalidade e reinfarto em relação à trombólise quando feita dentro do tempo recomendado.",
+        "alternativas": {
+          "A": "A trombólise fica reservada para quando a angioplastia não pode ser feita a tempo; o erro é tratá-la como equivalente.",
+          "B": "Correta: angioplastia primária com tempo porta-balão adequado.",
+          "C": "A cirurgia de revascularização não é a reperfusão inicial de rotina no IAM com supra.",
+          "D": "Adiar o cateterismo perde o benefício da reperfusão precoce.",
+          "E": "Teste ergométrico é contraindicado na fase aguda do infarto."
+        },
+        "pontos_chave": [
+          "IAM com supra: reperfundir o quanto antes",
+          "Angioplastia primária é preferível quando disponível a tempo"
+        ],
+        "divergencia_gabarito": null,
+        "ambiguidade": null,
+        "referencias": [],
+        "confianca": "alta"
+      }
+    }
+  ]
+}

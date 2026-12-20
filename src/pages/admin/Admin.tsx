@@ -58,7 +58,7 @@ export default function Admin() {
           <div className="flex items-center gap-2 text-[15px]">
             <IconUpload size={18} /> Importar JSON ou CSV
           </div>
-          <div className="text-[12px] text-faint">Arquivos estruturados (modelos disponíveis)</div>
+          <div className="text-[12px] text-faint">Inclui prova preparada por IA de chat, já com gabarito e explicações</div>
         </Row>
         <Row to="/admin/questao/nova" right={<IconRight size={18} className="text-faint" />}>
           <div className="flex items-center gap-2 text-[15px]">

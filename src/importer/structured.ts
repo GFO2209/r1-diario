@@ -20,6 +20,21 @@ const optionsSchema = z.union([
   z.array(z.object({ letra: z.string(), texto: z.string() })),
 ]);
 
+/** Explicação completa preparada fora do app (por exemplo, pedindo a uma IA no chat). */
+export const explanationSchema = z.object({
+  resposta_considerada: answer,
+  tema: z.string().min(1, 'tema vazio'),
+  raciocinio_clinico: z.string().min(1, 'raciocínio vazio'),
+  por_que_correta: z.string().nullable().optional(),
+  alternativas: optionsSchema,
+  pontos_chave: z.array(z.string()).optional(),
+  divergencia_gabarito: z.string().nullable().optional(),
+  ambiguidade: z.string().nullable().optional(),
+  referencias: z.array(z.string()).optional(),
+  confianca: z.enum(['alta', 'media', 'baixa']).nullable().optional(),
+});
+export type RawExplanation = z.infer<typeof explanationSchema>;
+
 export const questionSchema = z.object({
   numero: z.number().int().positive().nullable().optional(),
   enunciado: z.string().min(1, 'enunciado vazio'),
@@ -32,6 +47,9 @@ export const questionSchema = z.object({
   origem: z.enum(['oficial', 'adaptada', 'nao_confirmada']).optional(),
   imagens: z.array(z.string()).optional(),
   comentario: z.string().nullable().optional(),
+  /** A questão depende de figura (imagem, ECG, exame) que precisa ser anexada na revisão. */
+  tem_figura: z.boolean().optional(),
+  explicacao: explanationSchema.nullable().optional(),
 });
 
 export const fileSchema = z.object({
@@ -52,6 +70,9 @@ export const fileSchema = z.object({
       .optional(),
     gabarito: z.enum(['definitivo', 'preliminar', 'ausente']).optional(),
   }),
+  /** Quem escreveu as explicações (ex.: "Claude (claude.ai)"); aparece junto de cada explicação importada. */
+  autor_explicacoes: z.string().nullable().optional(),
+  parte: z.string().nullable().optional(),
   questoes: z.array(questionSchema).min(1),
 });
 
@@ -70,6 +91,8 @@ export interface NormalizedQuestion {
   origin: 'oficial' | 'adaptada' | 'nao_confirmada' | null;
   images: string[];
   commentary: string | null;
+  needsFigure: boolean;
+  explanation: RawExplanation | null;
 }
 
 export function normalizeOptions(o: z.infer<typeof optionsSchema>): { letter: Letter; text: string }[] {
@@ -95,13 +118,25 @@ export function normalizeQuestion(q: z.infer<typeof questionSchema>): Normalized
     origin: q.origem ?? null,
     images: q.imagens ?? [],
     commentary: q.comentario ?? null,
+    needsFigure: q.tem_figura ?? false,
+    explanation: q.explicacao ?? null,
   };
+}
+
+/** Texto colado do chat costuma vir com ```json … ``` ou frases antes e depois: fica só o objeto JSON. */
+export function stripToJsonObject(text: string): string {
+  const t = text.replace(/^\uFEFF/, '').trim();
+  const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = (fenced ? fenced[1] : t).trim();
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  return start >= 0 && end > start ? body.slice(start, end + 1) : body;
 }
 
 export function parseStructuredJson(text: string): { ok: true; data: StructuredFile } | { ok: false; errors: string[] } {
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    raw = JSON.parse(stripToJsonObject(text));
   } catch (e) {
     return { ok: false, errors: [`JSON inválido: ${(e as Error).message}`] };
   }

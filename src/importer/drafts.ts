@@ -1,8 +1,9 @@
-import type { AreaId, Board, Difficulty, Exam, Institution, Letter, Question, QuestionImage, QuestionOrigin, SourceType } from '../domain/types';
+import { importedExplanationMatches, type AreaId, type Board, type Difficulty, type Exam, type Institution, type Letter, type ManualCommentary, type Question, type QuestionImage, type QuestionOrigin, type SourceType } from '../domain/types';
 import { contentHash, uid } from '../domain/util';
 import { DuplicateIndex, type DuplicateMatch } from './dedupe';
 import type { KeyValue } from './parseAnswerKey';
 import type { ParsedQuestion } from './parseQuestions';
+import { importExplanation } from './explanation';
 import type { NormalizedQuestion } from './structured';
 import { suggestArea, suggestTopics } from './topicSuggest';
 
@@ -27,6 +28,12 @@ export interface Draft {
   origin: QuestionOrigin;
   images: DraftImage[];
   commentary: string;
+  /** Explicação completa importada (IA externa); vale só enquanto bater com o gabarito oficial. */
+  explanation: ManualCommentary | null;
+  /** O arquivo indicou que a questão depende de uma figura que ainda precisa ser anexada. */
+  needsFigure: boolean;
+  /** Questão idêntica já existe sem explicação: a explicação importada será adicionada a ela. */
+  enrichTarget?: string | null;
   warnings: string[];
   duplicate: DuplicateMatch | null;
   include: boolean;
@@ -93,6 +100,8 @@ export function draftsFromParsed(
       origin: meta.originConfirmed ? 'oficial' : 'nao_confirmada',
       images: p.imageIndexes.map((i) => images[i]).filter((x): x is DraftImage => !!x),
       commentary: '',
+      explanation: null,
+      needsFigure: false,
       warnings,
       duplicate: dup,
       include: !dup?.exact,
@@ -101,7 +110,7 @@ export function draftsFromParsed(
   });
 }
 
-export function draftsFromStructured(qs: NormalizedQuestion[], meta: ExamMeta, index: DuplicateIndex): Draft[] {
+export function draftsFromStructured(qs: NormalizedQuestion[], meta: ExamMeta, index: DuplicateIndex, explanationAuthor?: string | null): Draft[] {
   return qs.map((q) => {
     const text = q.stem + ' ' + q.options.map((o) => o.text).join(' ');
     const area = q.area ?? meta.defaultArea ?? suggestArea(text, null);
@@ -109,6 +118,10 @@ export function draftsFromStructured(qs: NormalizedQuestion[], meta: ExamMeta, i
     const warnings: string[] = [];
     if (q.options.length < 4) warnings.push(`Foram encontradas ${q.options.length} alternativas.`);
     if (!q.correct && !q.annulled) warnings.push('Sem gabarito.');
+    if (q.correct && !q.options.some((o) => o.letter === q.correct)) warnings.push(`Gabarito "${q.correct}" não corresponde a uma alternativa.`);
+    if (q.needsFigure && q.images.length === 0) warnings.push('A questão depende de uma figura: envie a imagem (por exemplo, um print do PDF) antes de publicar.');
+    const exp = importExplanation(q.explanation, q, explanationAuthor);
+    warnings.push(...exp.warnings);
     const dup = index.find(q.stem, q.options);
     return {
       tempId: uid(),
@@ -120,9 +133,12 @@ export function draftsFromStructured(qs: NormalizedQuestion[], meta: ExamMeta, i
       area,
       topic: q.topic ?? topics.find((t) => t.area === area)?.topic ?? null,
       difficulty: q.difficulty,
-      origin: q.origin ?? (meta.originConfirmed ? 'oficial' : 'nao_confirmada'),
+      // O arquivo não confirma origem oficial sozinho: isso depende da confirmação na revisão
+      origin: q.origin === 'adaptada' ? 'adaptada' : meta.originConfirmed ? 'oficial' : 'nao_confirmada',
       images: q.images.map((src) => ({ id: uid(), url: src, mime: src.startsWith('data:image/') ? src.slice(5, src.indexOf(';')) : 'image/*' })),
       commentary: q.commentary ?? '',
+      explanation: exp.commentary,
+      needsFigure: q.needsFigure,
       warnings,
       duplicate: dup,
       include: !dup?.exact,
@@ -139,6 +155,8 @@ export function publishProblems(d: Draft): string[] {
   if (!d.annulled && !d.correct) p.push('sem gabarito');
   if (d.correct && !d.options.some((o) => o.letter === d.correct)) p.push('gabarito fora das alternativas');
   if (!d.area) p.push('sem grande área');
+  if (d.needsFigure && d.images.length === 0) p.push('falta a figura');
+  if (d.explanation && !importedExplanationMatches(d.explanation, d)) p.push('explicação não confere com o gabarito');
   return p;
 }
 
@@ -193,7 +211,7 @@ export function draftToQuestion(d: Draft, exam: Exam, reference: string, publish
       origin: d.origin,
       reference,
       imageIds: images.map((i) => i.id),
-      commentary: d.commentary.trim() ? { author: 'Comentário do material importado', text: d.commentary.trim() } : null,
+      commentary: d.explanation ?? (d.commentary.trim() ? { author: 'Comentário do material importado', text: d.commentary.trim() } : null),
       contentHash: contentHash(d.stem, options),
       status: publish ? 'publicada' : 'rascunho',
       createdAt: now,

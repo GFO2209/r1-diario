@@ -4,8 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, enqueue } from '../../data/db';
 import { upsertExam, upsertQuestions } from '../../data/repo';
 import { AREAS, DIFFICULTY_LABEL, ORIGIN_LABEL, TOPICS } from '../../domain/catalog';
-import type { AreaId, Board, Difficulty, Exam, Letter, QuestionOrigin } from '../../domain/types';
-import { LETTERS } from '../../domain/types';
+import type { AreaId, Board, Difficulty, Exam, Letter, ManualCommentary, Question, QuestionOrigin } from '../../domain/types';
+import { importedExplanationMatches, LETTERS } from '../../domain/types';
 import { uid } from '../../domain/util';
 import { buildReference, draftToQuestion, examFromMeta, publishProblems, type Draft, type ExamMeta } from '../../importer/drafts';
 import { Badge, Button, cx, Field, inputCls, Notice, NumberInput } from '../../ui/components';
@@ -160,7 +160,28 @@ export async function findOrCreateExam(meta: ExamMeta): Promise<Exam> {
   return exam;
 }
 
+/** Marca as duplicatas exatas que podem receber a explicação importada (questão existente sem comentário). */
+export async function markEnrichable(drafts: Draft[]): Promise<Draft[]> {
+  return Promise.all(
+    drafts.map(async (d) => {
+      if (!d.duplicate?.exact || !d.explanation) return d;
+      const existing = await db.questions.get(d.duplicate.questionId);
+      const ok = !!existing && !existing.commentary && importedExplanationMatches(d.explanation, existing);
+      return { ...d, enrichTarget: ok ? existing!.id : null };
+    }),
+  );
+}
+
 export async function publishDrafts(drafts: Draft[], meta: ExamMeta) {
+  // Questões que já existem ganham só a explicação, sem duplicar a questão
+  const enrich: Question[] = [];
+  for (const d of drafts) {
+    if (!d.enrichTarget || !d.explanation) continue;
+    const existing = await db.questions.get(d.enrichTarget);
+    if (existing && !existing.commentary && importedExplanationMatches(d.explanation, existing)) enrich.push({ ...existing, commentary: d.explanation, updatedAt: Date.now() });
+  }
+  if (enrich.length) await upsertQuestions(enrich);
+  if (!drafts.some((d) => d.include && !d.duplicate?.exact)) return { published: 0, drafted: 0, enriched: enrich.length, examId: null };
   const exam = await findOrCreateExam(meta);
   const [inst, board] = await Promise.all([db.institutions.get(meta.institutionId), meta.boardId ? db.boards.get(meta.boardId) : Promise.resolve(undefined)]);
   let published = 0;
@@ -181,7 +202,7 @@ export async function publishDrafts(drafts: Draft[], meta: ExamMeta) {
   }
   if (images.length) await db.images.bulkPut(images);
   await upsertQuestions(questions);
-  return { published, drafted, examId: exam.id };
+  return { published, drafted, enriched: enrich.length, examId: exam.id };
 }
 
 export function DraftCard({ d, onChange, onRemove, onCrop, startOpen }: { d: Draft; onChange: (d: Draft) => void; onRemove?: () => void; onCrop?: () => void; startOpen?: boolean }) {
@@ -207,6 +228,7 @@ export function DraftCard({ d, onChange, onRemove, onCrop, startOpen }: { d: Dra
             {problems.length === 0 ? <Badge tone="ok">pronta</Badge> : <Badge tone="warn">{problems.join(', ')}</Badge>}
             {d.duplicate && <Badge tone={d.duplicate.exact ? 'bad' : 'warn'}>{d.duplicate.exact ? 'já existe no banco' : `parecida (${Math.round(d.duplicate.similarity * 100)}%)`}</Badge>}
             {d.images.length > 0 && <Badge>{d.images.length} imagem(ns)</Badge>}
+            {d.explanation && <Badge tone="ok">com explicação</Badge>}
             {d.origin !== 'oficial' && <Badge tone="warn">{ORIGIN_LABEL[d.origin]}</Badge>}
           </div>
           <div className="mt-1 line-clamp-2 text-[13px] text-muted">{d.stem}</div>
@@ -222,8 +244,12 @@ export function DraftCard({ d, onChange, onRemove, onCrop, startOpen }: { d: Dra
             </Notice>
           )}
           {d.duplicate && (
-            <Notice tone={d.duplicate.exact ? 'bad' : 'warn'}>
-              {d.duplicate.exact ? 'Questão idêntica já cadastrada: não será importada de novo.' : 'Há uma questão muito parecida no banco. Confira antes de incluir.'}{' '}
+            <Notice tone={d.duplicate.exact ? (d.enrichTarget ? 'ok' : 'bad') : 'warn'}>
+              {d.duplicate.exact
+                ? d.enrichTarget
+                  ? 'Questão idêntica já cadastrada, ainda sem explicação: só a explicação será adicionada a ela.'
+                  : 'Questão idêntica já cadastrada: não será importada de novo.'
+                : 'Há uma questão muito parecida no banco. Confira antes de incluir.'}{' '}
               <Link className="underline" to={`/questao/${d.duplicate.questionId}`} target="_blank">
                 Ver questão existente
               </Link>
@@ -362,6 +388,7 @@ export function DraftCard({ d, onChange, onRemove, onCrop, startOpen }: { d: Dra
               </label>
             </div>
           </div>
+          {d.explanation && <ExplanationPreview e={d.explanation} onRemove={() => set({ explanation: null })} />}
           <Field label="Comentário do material (opcional)">
             <textarea className={cx(inputCls, 'min-h-20')} value={d.commentary} onChange={(e) => set({ commentary: e.target.value })} />
           </Field>
@@ -376,6 +403,49 @@ export function DraftCard({ d, onChange, onRemove, onCrop, startOpen }: { d: Dra
   );
 }
 
+/** Resumo da explicação importada, para conferir antes de publicar. */
+function ExplanationPreview({ e, onRemove }: { e: ManualCommentary; onRemove: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[13px] font-medium">
+          Explicação importada <span className="text-faint">· {e.author}</span>
+        </div>
+        <button className="text-[13px] text-accent" onClick={() => setOpen(!open)}>
+          {open ? 'Ocultar' : 'Ver'}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-2 space-y-2 text-[13px]">
+          <p>
+            <b>Tema:</b> {e.text}
+          </p>
+          <p className="stem">
+            <b>Raciocínio:</b> {e.reasoning}
+          </p>
+          {e.whyCorrect && (
+            <p className="stem">
+              <b>Por que a {e.answer} está correta:</b> {e.whyCorrect}
+            </p>
+          )}
+          {Object.entries(e.perOption ?? {}).map(([l, t]) => (
+            <p key={l} className="stem">
+              <b>{l}:</b> {t}
+            </p>
+          ))}
+          {e.divergence && <p className="text-warn">Divergência apontada: {e.divergence}</p>}
+          {e.ambiguity && <p className="text-warn">Ambiguidade apontada: {e.ambiguity}</p>}
+          {(e.references?.length ?? 0) > 0 && <p className="text-muted">Referências citadas (não verificadas): {e.references!.join('; ')}</p>}
+        </div>
+      )}
+      <Button size="sm" variant="ghost" className="mt-2" onClick={onRemove}>
+        Remover explicação
+      </Button>
+    </div>
+  );
+}
+
 export function DraftReview({
   drafts,
   setDrafts,
@@ -386,13 +456,14 @@ export function DraftReview({
   drafts: Draft[];
   setDrafts: (d: Draft[]) => void;
   meta: ExamMeta;
-  onPublished: (r: { published: number; drafted: number }) => void;
+  onPublished: (r: { published: number; drafted: number; enriched: number }) => void;
   onCrop?: (tempId: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [showOnly, setShowOnly] = useState<'todas' | 'problemas'>('todas');
   const included = drafts.filter((d) => d.include && !d.duplicate?.exact);
   const ready = included.filter((d) => publishProblems(d).length === 0);
+  const enrichable = drafts.filter((d) => d.enrichTarget && d.explanation).length;
   const shown = showOnly === 'todas' ? drafts : drafts.filter((d) => publishProblems(d).length > 0 || d.warnings.length > 0 || d.duplicate);
   const problems = metaProblems(meta);
   return (
@@ -429,7 +500,7 @@ export function DraftReview({
         <Button
           block
           size="lg"
-          disabled={busy || included.length === 0 || problems.length > 0}
+          disabled={busy || (included.length === 0 && enrichable === 0) || (included.length > 0 && problems.length > 0)}
           onClick={async () => {
             setBusy(true);
             const r = await publishDrafts(drafts, meta);
@@ -437,7 +508,11 @@ export function DraftReview({
             onPublished(r);
           }}
         >
-          {busy ? 'Salvando…' : `Publicar ${ready.length} questão(ões)${included.length > ready.length ? ` e salvar ${included.length - ready.length} como rascunho` : ''}`}
+          {busy
+            ? 'Salvando…'
+            : included.length === 0 && enrichable > 0
+              ? `Adicionar ${enrichable} explicação(ões) às questões existentes`
+              : `Publicar ${ready.length} questão(ões)${included.length > ready.length ? ` e salvar ${included.length - ready.length} como rascunho` : ''}${enrichable ? ` e explicar ${enrichable} existente(s)` : ''}`}
         </Button>
         <p className="mt-1 text-center text-[12px] text-faint">Questões com pendências ficam como rascunho e não entram nos simulados até serem corrigidas.</p>
       </div>

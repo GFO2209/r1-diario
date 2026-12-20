@@ -3,13 +3,20 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../data/db';
 import { clearFlag, deleteQuestion, findExactDuplicate, upsertQuestions } from '../../data/repo';
-import type { Exam, Question, QuestionImage } from '../../domain/types';
+import type { Exam, ManualCommentary, Question, QuestionImage } from '../../domain/types';
 import { contentHash, uid } from '../../domain/util';
 import { buildReference, publishProblems, type Draft, type ExamMeta } from '../../importer/drafts';
 import { DuplicateIndex } from '../../importer/dedupe';
 import { Button, Field, inputCls, Notice, Page, SectionTitle, Segmented } from '../../ui/components';
 import { useInstitutionMap } from '../../ui/hooks';
 import { canConfirmOrigin, DraftCard, emptyMeta, ExamMetaForm, findOrCreateExam, metaProblems } from './shared';
+
+/** Comentário livre editado; preserva autor e extras de um comentário manual que já existia. */
+function manualCommentary(text: string, previous: ManualCommentary | null | undefined): ManualCommentary | null {
+  if (!text.trim()) return null;
+  const base = previous && previous.kind !== 'ia_externa' ? previous : { author: 'Comentário cadastrado manualmente' };
+  return { ...base, text: text.trim() };
+}
 
 /** Converte questão ↔ rascunho para reaproveitar o mesmo editor da importação. */
 function toDraft(q: Question, imgs: QuestionImage[]): Draft {
@@ -25,7 +32,10 @@ function toDraft(q: Question, imgs: QuestionImage[]): Draft {
     difficulty: q.difficulty,
     origin: q.origin,
     images: imgs.map((i) => ({ id: i.id, blob: i.blob, url: i.url ?? undefined, mime: i.mime })),
-    commentary: q.commentary?.text ?? '',
+    // Explicação importada de IA externa fica à parte do comentário livre
+    commentary: q.commentary?.kind === 'ia_externa' ? '' : q.commentary?.text ?? '',
+    explanation: q.commentary?.kind === 'ia_externa' ? q.commentary : null,
+    needsFigure: false,
     warnings: [],
     duplicate: null,
     include: true,
@@ -78,6 +88,8 @@ export default function QuestionEditor() {
           origin: 'nao_confirmada',
           images: [],
           commentary: '',
+          explanation: null,
+          needsFigure: false,
           warnings: [],
           duplicate: null,
           include: true,
@@ -138,7 +150,7 @@ export default function QuestionEditor() {
       origin: isDemo ? 'demonstracao' : origin,
       reference: isDemo ? original!.reference : buildReference(i, b, m, draft.number),
       imageIds: images.map((x) => x.id),
-      commentary: draft.commentary.trim() ? { ...(original?.commentary ?? { author: 'Comentário cadastrado manualmente' }), text: draft.commentary.trim() } : null,
+      commentary: draft.explanation ?? manualCommentary(draft.commentary, original?.commentary),
       contentHash: hash,
       status: problems.length === 0 ? 'publicada' : 'rascunho',
       createdAt: original?.createdAt ?? now,

@@ -66,3 +66,70 @@ test('JSON gerado pela linha de comando importa, e reimportar a mesma prova dete
   await expect(page.getByText('já existe no banco')).toHaveCount(7);
   await expect(page.getByRole('button', { name: /^Publicar/ })).toBeDisabled();
 });
+
+const iaJson = () => import('node:fs').then((fs) => fs.readFileSync(path.join(fixtures, 'prova-ia-teste.json'), 'utf8'));
+
+test('prova preparada por IA externa: instruções, JSON colado, explicação exibida e gabarito preservado', async ({ page, context, errors }) => {
+  void errors;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await onboard(page, { institutions: [/ENARE/], demo: false });
+
+  await page.goto('./admin/importar-arquivo');
+  await page.getByRole('button', { name: 'Copiar instruções para a IA' }).click();
+  await expect(page.getByText(/Instruções copiadas|selecione o texto abaixo/)).toBeVisible();
+  await page.getByRole('button', { name: 'Ver texto' }).click().catch(() => {});
+  await expect(page.getByLabel('Instruções para a IA')).toHaveValue(/SOMENTE do gabarito oficial[\s\S]*enare \(ENARE/);
+
+  const pasted = 'Claro! Segue o arquivo:\n```json\n' + (await iaJson()) + '\n```';
+  await page.getByLabel('…ou cole aqui o JSON devolvido pela IA').fill(pasted);
+  await page.getByRole('button', { name: 'Ler JSON colado' }).click();
+  await expect(page.getByText('4 extraídas', { exact: false })).toBeVisible();
+  await expect(page.getByText(/Parte 1 de 1 da prova/)).toBeVisible();
+  await expect(page.getByText(/2 questão\(ões\) com explicação pronta/)).toBeVisible();
+  await expect(page.getByText(/defende a alternativa C, mas o gabarito oficial é A/)).toBeVisible();
+
+  // 1 e 2 prontas; 3 (falta a figura) e 4 (sem gabarito) ficam como rascunho
+  await page.getByRole('button', { name: /^Publicar 2 questão\(ões\) e salvar 2 como rascunho/ }).click();
+  await expect(page.getByText(/2 questão\(ões\) publicadas e 2 salvas como rascunho/)).toBeVisible();
+
+  await page.goto('./questoes');
+  await page.getByRole('link', { name: /TESTE IA 1\./ }).click();
+  await page.getByRole('button', { name: 'Mostrar gabarito' }).click();
+  await expect(page.getByText('IA externa · não verificada')).toBeVisible();
+  await expect(page.getByText('Por que a alternativa B está correta')).toBeVisible();
+  await expect(page.getByText(/contraindicado na fase aguda/)).toBeVisible();
+  await expect(page.getByText(/Escrita por IA de teste/)).toBeVisible();
+
+  // A explicação que contrariava o gabarito foi descartada: a questão 2 não mostra explicação
+  await page.goto('./questoes');
+  await page.getByRole('link', { name: /TESTE IA 2\./ }).click();
+  await page.getByRole('button', { name: 'Mostrar gabarito' }).click();
+  await expect(page.getByText(/Gabarito oficial:/)).toContainText('A');
+  await expect(page.getByText('IA externa · não verificada')).toHaveCount(0);
+});
+
+test('reimportar a prova com explicações completa as questões que já existiam sem explicação', async ({ page, errors }) => {
+  void errors;
+  await onboard(page, { institutions: [/ENARE/], demo: false });
+  const full = JSON.parse(await iaJson());
+  const bare = { ...full, questoes: full.questoes.map((q: Record<string, unknown>) => ({ ...q, explicacao: null })) };
+
+  await page.goto('./admin/importar-arquivo');
+  await page.getByLabel('…ou cole aqui o JSON devolvido pela IA').fill(JSON.stringify(bare));
+  await page.getByRole('button', { name: 'Ler JSON colado' }).click();
+  await page.getByRole('button', { name: /^Publicar 2 questão\(ões\)/ }).click();
+  await expect(page.getByText(/2 questão\(ões\) publicadas/)).toBeVisible();
+
+  await page.goto('./admin/importar-arquivo');
+  await page.getByLabel('…ou cole aqui o JSON devolvido pela IA').fill(JSON.stringify(full));
+  await page.getByRole('button', { name: 'Ler JSON colado' }).click();
+  await expect(page.getByText(/só a explicação será adicionada/).first()).toBeVisible();
+  // A 1 (publicada) e a 3 (rascunho, anulada) ganham a explicação; a 2 e a 4 não têm explicação válida
+  await page.getByRole('button', { name: /^Adicionar 2 explicação\(ões\) às questões existentes/ }).click();
+  await expect(page.getByText(/2 questão\(ões\) já existentes ganharam explicação/)).toBeVisible();
+
+  await page.goto('./questoes');
+  await page.getByRole('link', { name: /TESTE IA 1\./ }).click();
+  await page.getByRole('button', { name: 'Mostrar gabarito' }).click();
+  await expect(page.getByText('IA externa · não verificada')).toBeVisible();
+});

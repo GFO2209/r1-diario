@@ -1,39 +1,13 @@
 import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../data/db';
+import { AI_JSON_EXAMPLE, buildAiPrompt } from '../../importer/aiPrompt';
 import { DuplicateIndex } from '../../importer/dedupe';
 import { draftsFromStructured, type Draft, type ExamMeta } from '../../importer/drafts';
 import { csvToQuestions, normalizeQuestion, parseStructuredJson, type StructuredFile } from '../../importer/structured';
-import { Button, Field, inputCls, Notice, Page, SectionTitle, Segmented } from '../../ui/components';
-import { DraftReview, emptyMeta, ExamMetaForm, metaProblems } from './shared';
-
-const JSON_EXAMPLE = {
-  formato: 'residencia-questoes',
-  versao: 1,
-  prova: {
-    instituicao: 'usp-sp',
-    banca: 'fuvest',
-    processo: 'Residência Médica 2025 — Acesso Direto',
-    ano: 2025,
-    tipo: 'Acesso direto',
-    fonte: { tipo: 'oficial_publica', url: 'https://…', observacao: 'Caderno versão 1' },
-    gabarito: 'definitivo',
-  },
-  questoes: [
-    {
-      numero: 1,
-      enunciado: 'Texto completo do enunciado…',
-      alternativas: { A: '…', B: '…', C: '…', D: '…', E: '…' },
-      gabarito: 'C',
-      area: 'clinica',
-      assunto: 'Cardiologia',
-      dificuldade: 'media',
-      origem: 'oficial',
-      imagens: [],
-      comentario: null,
-    },
-  ],
-};
+import { Button, cx, Field, inputCls, Notice, Page, SectionTitle, Segmented } from '../../ui/components';
+import { DraftReview, emptyMeta, ExamMetaForm, markEnrichable, metaProblems } from './shared';
 
 const CSV_EXAMPLE = 'numero;enunciado;a;b;c;d;e;gabarito;area;assunto;dificuldade\n1;"Texto do enunciado";"Alt A";"Alt B";"Alt C";"Alt D";"Alt E";C;clinica;Cardiologia;media\n';
 
@@ -79,8 +53,27 @@ export default function ImportFile() {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
-  const [done, setDone] = useState<{ published: number; drafted: number } | null>(null);
+  const [done, setDone] = useState<{ published: number; drafted: number; enriched: number } | null>(null);
   const [pending, setPending] = useState<{ text: string } | null>(null);
+  const [pasted, setPasted] = useState('');
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const [showPrompt, setShowPrompt] = useState(false);
+  // Montadas antes do toque: o Safari só deixa copiar dentro do próprio gesto, sem esperas no meio
+  const prompt = useLiveQuery(async () => buildAiPrompt(await db.institutions.toArray(), await db.boards.toArray()), []);
+  const copyPrompt = () => {
+    if (!prompt) return;
+    const done = () => setCopied('Instruções copiadas. Cole no chat da IA e anexe o PDF da prova e o do gabarito oficial.');
+    const fail = () => {
+      setShowPrompt(true);
+      setCopied('Não foi possível copiar automaticamente: selecione o texto abaixo e copie.');
+    };
+    try {
+      navigator.clipboard.writeText(prompt).then(done, fail);
+    } catch {
+      fail();
+    }
+  };
 
   const load = async (text: string) => {
     setErrors([]);
@@ -91,8 +84,15 @@ export default function ImportFile() {
       if (!r.ok) return setErrors(r.errors);
       const { meta: m, problems } = await metaFromFile(r.data);
       setMeta(m);
-      setNotes([...problems, 'Revise os dados da prova e confirme a origem antes de publicar.']);
-      setDrafts(draftsFromStructured(r.data.questoes.map(normalizeQuestion), m, index));
+      const ds = await markEnrichable(draftsFromStructured(r.data.questoes.map(normalizeQuestion), m, index, r.data.autor_explicacoes));
+      const withExp = ds.filter((d) => d.explanation).length;
+      setNotes([
+        ...(r.data.parte ? [`Parte ${r.data.parte} da prova. Importe as outras partes depois: elas entram na mesma prova.`] : []),
+        ...problems,
+        ...(withExp ? [`${withExp} questão(ões) com explicação pronta: confira algumas antes de publicar. Explicações que contrariam o gabarito oficial são descartadas.`] : []),
+        'Revise os dados da prova e confirme a origem antes de publicar.',
+      ]);
+      setDrafts(ds);
     } else {
       setPending({ text });
     }
@@ -111,7 +111,8 @@ export default function ImportFile() {
     return (
       <Page title="Importação concluída" back="/admin">
         <Notice tone="ok" className="mt-2">
-          {done.published} questão(ões) publicadas{done.drafted ? ` e ${done.drafted} salvas como rascunho` : ''}.
+          {done.published} questão(ões) publicadas{done.drafted ? ` e ${done.drafted} salvas como rascunho` : ''}
+          {done.enriched ? `; ${done.enriched} questão(ões) já existentes ganharam explicação` : ''}.
         </Notice>
         <Button className="mt-4" block onClick={() => nav('/admin')}>
           Voltar ao painel
@@ -144,10 +145,50 @@ export default function ImportFile() {
             size="sm"
             variant="ghost"
             className="mt-2"
-            onClick={() => (kind === 'json' ? download('modelo-prova.json', JSON.stringify(JSON_EXAMPLE, null, 2), 'application/json') : download('modelo-prova.csv', CSV_EXAMPLE, 'text/csv'))}
+            onClick={() => (kind === 'json' ? download('modelo-prova.json', JSON.stringify(AI_JSON_EXAMPLE, null, 2), 'application/json') : download('modelo-prova.csv', CSV_EXAMPLE, 'text/csv'))}
           >
             Baixar modelo {kind.toUpperCase()}
           </Button>
+
+          {kind === 'json' && (
+            <>
+              <SectionTitle>Preparar com IA (sem custo de API)</SectionTitle>
+              <div className="space-y-2 text-[14px] text-muted">
+                <p>
+                  Use o chat de uma IA (Claude, ChatGPT…) para transformar o PDF da prova em um arquivo pronto, com gabarito e explicação de cada questão. As explicações entram no
+                  app e não gastam créditos da IA do servidor.
+                </p>
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>Copie as instruções abaixo e cole no chat.</li>
+                  <li>Anexe o PDF da prova e o do gabarito oficial (sem o gabarito oficial, as questões ficam sem gabarito e sem explicação).</li>
+                  <li>Salve o JSON que a IA devolver e envie aqui, ou cole o texto no campo abaixo. Prova longa vem em partes: importe uma de cada vez.</li>
+                </ol>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" onClick={copyPrompt} disabled={!prompt}>
+                  Copiar instruções para a IA
+                </Button>
+                <Button size="sm" variant="secondary" disabled={!prompt} onClick={() => prompt && download('instrucoes-para-ia.txt', prompt, 'text/plain')}>
+                  Baixar (.txt)
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setShowPrompt(!showPrompt)}>
+                  {showPrompt ? 'Ocultar texto' : 'Ver texto'}
+                </Button>
+              </div>
+              {copied && (
+                <Notice tone={showPrompt && !copied.startsWith('Instruções copiadas') ? 'warn' : 'ok'} className="mt-2">
+                  {copied}
+                </Notice>
+              )}
+              {showPrompt && prompt && (
+                <textarea aria-label="Instruções para a IA" readOnly className={cx(inputCls, 'mt-2 min-h-60 font-mono text-[12px]')} value={prompt} onFocus={(e) => e.currentTarget.select()} />
+              )}
+              <p className="mt-2 text-[12px] text-faint">
+                O app confere o que a IA devolver: explicação que defende outra alternativa que não a do gabarito oficial é descartada, e a origem da prova só vira “oficial” quando você
+                confirma na revisão. Explicações importadas aparecem marcadas como geradas por IA externa e não verificadas.
+              </p>
+            </>
+          )}
 
           {kind === 'csv' && (
             <>
@@ -168,6 +209,16 @@ export default function ImportFile() {
               }}
             />
           </Field>
+          {kind === 'json' && (
+            <>
+              <Field label="…ou cole aqui o JSON devolvido pela IA">
+                <textarea className={cx(inputCls, 'min-h-28 font-mono text-[12px]')} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder='{ "formato": "residencia-questoes", … }' />
+              </Field>
+              <Button className="mt-2" block disabled={!pasted.trim()} onClick={() => load(pasted)}>
+                Ler JSON colado
+              </Button>
+            </>
+          )}
           {kind === 'csv' && pending && (
             <Button className="mt-4" block size="lg" disabled={metaProblems(meta).length > 0} onClick={buildCsv}>
               Ler questões
