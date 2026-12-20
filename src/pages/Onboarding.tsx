@@ -9,6 +9,7 @@ import type { Settings } from '../domain/types';
 import { Button, Notice, Progress, Segmented, Toggle } from '../ui/components';
 import { AreaDistributionEditor, DailyCountPicker, InstitutionPicker, YearRange } from '../ui/settingsWidgets';
 import { IconLeft } from '../ui/icons';
+import { backendConfigured } from '../sync/supabase';
 
 const STEPS = ['Boas-vindas', 'Instituições', 'Questões por dia', 'Áreas', 'Preferências', 'Pronto'];
 
@@ -179,6 +180,11 @@ export default function Onboarding() {
         ) : (
           <Button block size="lg" onClick={finish}>
             Ir para o início
+          </Button>
+        )}
+        {step === 0 && backendConfigured && (
+          <Button block variant="ghost" className="mt-2" onClick={() => nav('/conta')}>
+            Já tenho conta: entrar
           </Button>
         )}
         {step === 1 && s.institutionIds.length === 0 && <p className="mt-2 text-center text-[13px] text-faint">Selecione pelo menos uma.</p>}

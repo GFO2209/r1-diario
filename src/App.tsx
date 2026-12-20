@@ -33,7 +33,7 @@ function Gate() {
     if (settings) applyTheme(settings.theme);
   }, [settings?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!settings) return <Splash />;
-  if (!settings.onboarded && loc.pathname !== '/bem-vindo') return <Navigate to="/bem-vindo" replace />;
+  if (!settings.onboarded && loc.pathname !== '/bem-vindo' && loc.pathname !== '/conta') return <Navigate to="/bem-vindo" replace />;
   return (
     <Suspense fallback={<Splash />}>
       <Routes>

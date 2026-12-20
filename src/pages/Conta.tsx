@@ -1,9 +1,13 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useSettings } from '../ui/hooks';
 import { useAuth } from '../sync/auth';
 import { Button, Field, inputCls, Notice, Page, Segmented } from '../ui/components';
 
 export default function Conta() {
   const auth = useAuth();
+  const nav = useNavigate();
+  const settings = useSettings();
   const [mode, setMode] = useState<'entrar' | 'criar' | 'link'>('entrar');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,6 +58,19 @@ export default function Conta() {
             </Button>
           </div>
         </div>
+        {settings && !settings.onboarded && auth.lastSync && !auth.syncing && (
+          <Notice tone="warn" className="mt-3">
+            Esta conta ainda não tem preferências de estudo salvas.{' '}
+            <button className="font-medium underline" onClick={() => nav('/bem-vindo')}>
+              Configurar agora
+            </button>
+          </Notice>
+        )}
+        {settings?.onboarded && (
+          <Button block className="mt-3" onClick={() => nav('/')}>
+            Ir para o início
+          </Button>
+        )}
         <p className="mt-3 text-[12px] text-faint">Ao sair, os dados continuam neste aparelho. Ao entrar com outra conta, o histórico desta conta não é enviado para a outra.</p>
       </Page>
     );
@@ -91,8 +108,8 @@ export default function Conta() {
           <input type="email" autoComplete="email" required className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         {mode !== 'link' && (
-          <Field label="Senha" hint={mode === 'criar' ? 'Mínimo de 6 caracteres.' : undefined}>
-            <input type="password" autoComplete={mode === 'criar' ? 'new-password' : 'current-password'} required minLength={6} className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Field label="Senha" hint={mode === 'criar' ? 'Mínimo de 8 caracteres.' : undefined}>
+            <input type="password" autoComplete={mode === 'criar' ? 'new-password' : 'current-password'} required minLength={8} className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
         )}
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}

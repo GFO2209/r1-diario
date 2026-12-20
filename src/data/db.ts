@@ -75,4 +75,13 @@ export async function enqueue(table: string, key: string, payload: unknown, op: 
   // Mantém só a última alteração pendente de cada registro
   await db.outbox.where('table').equals(table).filter((o) => o.key === key).delete();
   await db.outbox.add({ table, key, op, payload, createdAt: Date.now() });
+  if (table.startsWith('catalog:')) scheduleCatalogSync();
+}
+
+/** Mudanças no banco de questões (ex.: publicar uma prova) disparam uma sincronização logo em seguida. */
+let catalogSyncTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleCatalogSync() {
+  if (typeof window === 'undefined') return;
+  clearTimeout(catalogSyncTimer);
+  catalogSyncTimer = setTimeout(() => window.dispatchEvent(new Event('app:sync')), 1500);
 }

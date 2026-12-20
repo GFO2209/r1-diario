@@ -211,9 +211,9 @@ export type ExplainResponse =
   | { status: 400 | 401 | 404 | 422 | 429 | 502 | 503; body: { error: string; code: string } };
 
 export async function handleExplain(deps: ExplainDeps, authorization: string | null, body: unknown): Promise<ExplainResponse> {
-  if (!deps.config.configured) return { status: 503, body: { code: 'not_configured', error: 'Integração de IA não configurada no servidor (ANTHROPIC_API_KEY ausente).' } };
   const userId = await deps.getUserId(authorization);
   if (!userId) return { status: 401, body: { code: 'unauthorized', error: 'Faça login para gerar explicações.' } };
+  if (!deps.config.configured) return { status: 503, body: { code: 'not_configured', error: 'Integração de IA não configurada no servidor (ANTHROPIC_API_KEY ausente).' } };
   const parsed = z.object({ questionId: z.string().min(1).max(100), force: z.boolean().optional() }).safeParse(body);
   if (!parsed.success) return { status: 400, body: { code: 'bad_request', error: 'Envie { "questionId": "..." }.' } };
   const q = await deps.loadQuestion(parsed.data.questionId);

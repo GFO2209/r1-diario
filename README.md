@@ -19,8 +19,8 @@ Sem configurar nada, o app funciona 100% no aparelho (IndexedDB): configuração
 
 | Comando | O que cobre |
 |---|---|
-| `npm test` | 44 testes (Vitest): seleção do simulado (cotas por área, prioridade de instituições, inéditas, erradas, dificuldade, quase-duplicatas, nunca vazio), estatísticas, revisão espaçada, parser de PDF e gabarito, deduplicação, regras da IA (gabarito oficial, referências), motor de sincronização |
-| `npm run e2e` | 14 testes Playwright (iPhone 14 + desktop): onboarding → simulado → correção → desempenho; autosave após recarregar; banco vazio; tema; importação de PDF real com imagem; JSON da linha de comando + duplicatas; uso offline com service worker |
+| `npm test` | 46 testes (Vitest): seleção do simulado (cotas por área, prioridade de instituições, inéditas, erradas, dificuldade, quase-duplicatas, nunca vazio), estatísticas, revisão espaçada, parser de PDF e gabarito, deduplicação, regras da IA (gabarito oficial, referências), motor de sincronização |
+| `npm run e2e` | 14 testes Playwright (iPhone 14 + desktop): onboarding → simulado → correção → desempenho; autosave após recarregar; banco vazio; tema; importação de PDF real com imagem; JSON da linha de comando + duplicatas; uso offline com service worker. Com `E2E_BASE=/r1-diario/ npm run e2e` o mesmo conjunto roda com o app num subcaminho, como no GitHub Pages |
 | `supabase/tests/rls_test.sql` | Políticas de segurança no Postgres (ver "Banco de dados") |
 
 ## Estrutura
@@ -169,13 +169,19 @@ psql -d r1rls -f supabase/tests/stubs.sql -f supabase/migrations/0001_init.sql -
 
 ### 2. Frontend
 
-Copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`. Depois disso aparecem login (e-mail/senha ou link mágico) e sincronização:
+Copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (a chave *publishable* `sb_publishable_…` ou a antiga *anon*; as duas são públicas por natureza e protegidas pelas políticas RLS). **Nunca** use a chave `service_role`/*secret* no frontend. Depois disso aparecem login (e-mail/senha com no mínimo 8 caracteres, ou link mágico) e sincronização:
 
 - local-first, com fila de envio;
 - sincroniza ao entrar, ao voltar a conexão, ao reabrir o app e a cada 5 min;
 - em conflito, vale a alteração mais recente.
 
 Só administradores enviam questões ao servidor. Sinalizações de problema viram registros em `question_reports`.
+
+Num aparelho novo, toque em **"Já tenho conta: entrar"** na tela de boas-vindas: as preferências, o histórico e o banco de questões vêm da conta, sem repetir a configuração.
+
+No Supabase → Authentication → URL Configuration, cadastre o endereço do app em *Site URL* e em *Redirect URLs* (por exemplo `https://SEU_USUARIO.github.io/r1-diario/**`), senão os links de confirmação e de login por e-mail apontam para o lugar errado.
+
+**E-mails de login no plano gratuito:** o serviço de e-mail embutido do Supabase só envia para endereços dos membros da organização do projeto, com limite baixo por hora e textos em inglês. Para outras pessoas usarem o app, configure um SMTP próprio em Authentication → Emails (aí também dá para traduzir os modelos).
 
 ### 3. Explicações por IA (Edge Function)
 
@@ -209,6 +215,17 @@ Regras da explicação, no prompt e validadas no código (`supabase/functions/_s
 
 Se a sua versão local do Deno recusar pacotes muito recentes ao rodar `deno check`, use `deno check --minimum-dependency-age=0 supabase/functions/explain-question/index.ts`.
 
+## Publicação (GitHub Pages)
+
+O workflow `.github/workflows/pages.yml` roda os testes, gera o build e publica a cada push na `main`:
+
+1. Em *Settings → Pages*, escolha **GitHub Actions** como fonte.
+2. Em *Settings → Secrets and variables → Actions → Variables*, crie `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (a chave publishable). São variáveis, não segredos, porque vão para o JavaScript público de qualquer forma.
+3. O build usa `VITE_BASE=/<nome-do-repositório>/`, copia `index.html` para `404.html` (para os links diretos funcionarem) e o app fica em `https://<usuário>.github.io/<repositório>/`.
+4. No Supabase, ajuste *Site URL*/*Redirect URLs* para esse endereço e o segredo `ALLOWED_ORIGIN` da função para `https://<usuário>.github.io`.
+
+Para outro host estático (Netlify, Vercel, Cloudflare Pages), basta `npm run build` com `VITE_BASE` apontando para o caminho onde o app ficará (padrão `/`) e redirecionar rotas desconhecidas para `index.html`.
+
 ## PWA
 
 - **Instalação:**
@@ -226,8 +243,8 @@ Se a sua versão local do Deno recusar pacotes muito recentes ao rodar `deno che
 ## Limitações conhecidas
 
 - **Sem questões oficiais incluídas.** Os sites das bancas consultados bloquearam acesso automatizado, e redistribuir provas depende dos termos de cada banca. O caminho é importar os PDFs pelo painel.
-- **Sincronização não testada contra um Supabase real.** O motor foi testado com um servidor simulado e as políticas RLS num Postgres local, mas não houve um projeto Supabase de verdade nesta entrega.
-- **Explicações por IA não testadas de ponta a ponta.** O núcleo (prompt, validação, cache, regras de gabarito) tem testes automatizados; a chamada real depende da sua chave.
+- **Sincronização testada contra um Supabase real**, com dois navegadores na mesma conta: importação como admin, imagem no Storage, simulado, sinalização e login num segundo aparelho, que recebeu histórico, banco e imagem. Conflitos usam "a alteração mais recente vence", sem mesclar campos.
+- **Explicações por IA não testadas de ponta a ponta.** O núcleo (prompt, validação, cache, regras de gabarito) tem testes automatizados e a função publicada responde (exige login; sem `ANTHROPIC_API_KEY` devolve "não configurada"). A chamada real ao modelo depende da sua chave.
 - **Push com o app fechado não está implementado.** Exige um servidor de envio (Web Push/VAPID); a arquitetura permite adicionar depois. Hoje há o lembrete local e o `.ics`.
 - **Siglas ICC e SAFE** estão no catálogo só como sigla, sem nome completo nem UF, para não inventar. Complete em Perfil → Banco de questões → Catálogo.
 - **PDF escaneado** precisa de OCR antes. Provas com layout incomum podem exigir mais ajustes na revisão.

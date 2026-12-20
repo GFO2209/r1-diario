@@ -14,6 +14,23 @@ export function getSupabase(): SupabaseClient | null {
   return client;
 }
 
+/** Endereço do app (com o subcaminho do GitHub Pages), usado nos links de e-mail do login. */
+export const appUrl = () => location.origin + import.meta.env.BASE_URL;
+
+/**
+ * Ao abrir o app por um link de login/confirmação, lê a sessão da URL antes de o React montar:
+ * assim um redirecionamento interno (ex.: para /bem-vindo) não descarta o token.
+ */
+export async function captureAuthFromUrl(): Promise<void> {
+  const sb = getSupabase();
+  if (!sb || !/access_token=|[?&]code=|error_description=/.test(location.href)) return;
+  try {
+    await sb.auth.initialize();
+  } catch {
+    /* link inválido ou expirado: o usuário entra de novo pela tela de conta */
+  }
+}
+
 const PAGE = 1000;
 
 export function supabaseRemote(sb: SupabaseClient, userId: string, isAdmin: boolean): Remote {

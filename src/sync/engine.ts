@@ -6,7 +6,7 @@
  * - O catálogo (provas/questões) só é enviado por administradores; para os demais usuários,
  *   questões importadas ficam apenas no dispositivo.
  */
-import type { Attempt, QuestionImage, QuestionMark, ReviewState, Settings, Simulado } from '../domain/types';
+import type { Attempt, OutboxItem, QuestionImage, QuestionMark, ReviewState, Settings, Simulado } from '../domain/types';
 import { db } from '../data/db';
 import * as M from './mappers';
 
@@ -50,38 +50,52 @@ async function setCursor(key: string, rows: Row[]) {
   if (typeof last === 'string') await db.meta.put({ key: `cursor:${key}`, value: last });
 }
 
-export async function push(remote: Remote): Promise<{ pushed: number; skippedCatalog: number }> {
+export async function push(remote: Remote): Promise<{ pushed: number; skippedCatalog: number; failed: string[] }> {
   const items = await db.outbox.orderBy('seq').toArray();
   let pushed = 0;
   let skippedCatalog = 0;
+  const failed: string[] = [];
   for (const item of items) {
-    const user = USER_REMOTE[item.table];
-    if (user) {
-      if (item.op === 'delete') {
-        await remote.remove(user.table, { id: item.key });
-      } else {
-        const row = { ...user.toRow(item.payload as never), user_id: remote.userId };
-        await remote.upsert(user.table, [row], user.conflict);
-      }
-    } else if (item.table === 'reports') {
-      const p = item.payload as { questionId: string; reason: string; note: string };
-      // Relatos de questões que não existem no servidor (ex.: importadas só neste aparelho) são descartados
-      if (isUuid(p.questionId)) {
-        await remote
-          .insert('question_reports', [{ question_id: p.questionId, reason: p.reason, note: p.note, user_id: remote.userId }])
-          .catch(() => undefined);
-      }
-    } else if (item.table.startsWith('catalog:')) {
-      if (!remote.isAdmin) {
-        skippedCatalog++;
-        continue; // permanece na fila: só administradores publicam no servidor
-      }
-      await pushCatalog(remote, item.table.slice(8), item.key, item.op, item.payload);
+    if (item.table.startsWith('catalog:') && !remote.isAdmin) {
+      skippedCatalog++;
+      continue; // permanece na fila: só administradores publicam no servidor
+    }
+    try {
+      await pushItem(remote, item);
+    } catch (e) {
+      // Um item recusado (ex.: questão duplicada no servidor) fica na fila sem travar os demais.
+      // Sem conexão, porém, não adianta continuar: tudo falharia do mesmo jeito.
+      const msg = (e as Error).message || String(e);
+      if (isNetworkError(msg)) throw e;
+      failed.push(msg);
+      continue;
     }
     await db.outbox.delete(item.seq!);
     pushed++;
   }
-  return { pushed, skippedCatalog };
+  return { pushed, skippedCatalog, failed };
+}
+
+const isNetworkError = (msg: string) => /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(msg);
+
+async function pushItem(remote: Remote, item: OutboxItem) {
+  const user = USER_REMOTE[item.table];
+  if (user) {
+    if (item.op === 'delete') {
+      await remote.remove(user.table, { id: item.key });
+    } else {
+      const row = { ...user.toRow(item.payload as never), user_id: remote.userId };
+      await remote.upsert(user.table, [row], user.conflict);
+    }
+  } else if (item.table === 'reports') {
+    const p = item.payload as { questionId: string; reason: string; note: string };
+    // Relatos de questões que não existem no servidor (ex.: importadas só neste aparelho) são descartados
+    if (isUuid(p.questionId)) {
+      await remote.insert('question_reports', [{ question_id: p.questionId, reason: p.reason, note: p.note, user_id: remote.userId }]).catch(() => undefined);
+    }
+  } else if (item.table.startsWith('catalog:')) {
+    await pushCatalog(remote, item.table.slice(8), item.key, item.op, item.payload);
+  }
 }
 
 async function pushCatalog(remote: Remote, table: string, key: string, op: 'upsert' | 'delete', payload: unknown) {
@@ -103,7 +117,11 @@ async function pushCatalog(remote: Remote, table: string, key: string, op: 'upse
         storagePath = `${q.id}/${im.id}.${im.mime.includes('jpeg') ? 'jpg' : 'png'}`;
         await remote.uploadImage(storagePath, im.blob, im.mime);
       }
-      await remote.upsert('question_images', [{ id: im.id, question_id: q.id, storage_path: storagePath, url: storagePath ? null : im.url ?? null, mime: im.mime, caption: im.caption ?? null }], 'id');
+      await remote.upsert(
+        'question_images',
+        [{ id: im.id, question_id: q.id, storage_path: storagePath, url: storagePath ? null : (im.url ?? null), mime: im.mime, caption: im.caption ?? null }],
+        'id',
+      );
     }
   } else if (table === 'institutions') {
     await remote.upsert('institutions', [M.institutionToRow(payload as never)], 'id');
@@ -114,7 +132,13 @@ async function pushCatalog(remote: Remote, table: string, key: string, op: 'upse
 
 /** Existe alteração local ainda não enviada para este registro? */
 async function hasPending(table: string, key: string) {
-  return (await db.outbox.where('table').equals(table).filter((o) => o.key === key).count()) > 0;
+  return (
+    (await db.outbox
+      .where('table')
+      .equals(table)
+      .filter((o) => o.key === key)
+      .count()) > 0
+  );
 }
 
 export async function pull(remote: Remote): Promise<number> {
@@ -154,7 +178,9 @@ export async function pull(remote: Remote): Promise<number> {
   for (const r of settings) {
     const s = M.rowToSettings(r) as Settings;
     const local = await db.settings.get('me');
-    if (!local || ((s.updatedAt ?? 0) >= (local.updatedAt ?? 0) && !(await hasPending('settings', 'me')))) await db.settings.put({ ...s, id: 'me' });
+    const fresher = (s.updatedAt ?? 0) >= (local?.updatedAt ?? 0) && !(await hasPending('settings', 'me'));
+    // Num aparelho ainda não configurado, as preferências salvas na conta prevalecem.
+    if (!local || (!local.onboarded && s.onboarded) || fresher) await db.settings.put({ ...s, id: 'me' });
   }
   await setCursor('user_settings', settings);
 
@@ -204,6 +230,7 @@ export function syncNow(remote: Remote): Promise<SyncReport> {
       report.pushed = p.pushed;
       report.skippedCatalog = p.skippedCatalog;
       report.pulled = await pull(remote);
+      if (p.failed.length) report.error = `${p.failed.length} item(ns) recusado(s) pelo servidor e mantido(s) na fila: ${p.failed[0]}`;
     } catch (e) {
       report.error = (e as Error).message || String(e);
     }

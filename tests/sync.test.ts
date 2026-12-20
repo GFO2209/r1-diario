@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/data/db';
-import { ensureSeed, saveSettings, toggleFavorite, upsertExam, upsertQuestions, flagQuestion } from '../src/data/repo';
+import { ensureSeed, getSettings, saveSettings, toggleFavorite, upsertExam, upsertQuestions, flagQuestion } from '../src/data/repo';
 import { pull, push, syncNow, type Remote } from '../src/sync/engine';
 import { makeQuestion } from './helpers';
 
@@ -140,5 +140,35 @@ describe('sincronização', () => {
     const rep = await syncNow(r);
     expect(rep.error).toContain('rede indisponível');
     expect(await db.outbox.count()).toBeGreaterThan(0);
+  });
+
+  it('num aparelho novo, as preferências salvas na conta substituem as padrão', async () => {
+    const r = new FakeRemote();
+    const local = { ...(await getSettings()), onboarded: false, updatedAt: Date.now() };
+    await db.settings.put({ ...local, id: 'me' });
+    // preferências antigas no servidor, porém de um aparelho já configurado
+    r.tables.set('user_settings', [{ user_id: 'u1', updated_at: new Date(1).toISOString(), data: { ...local, onboarded: true, dailyCount: 40, updatedAt: 1 } }]);
+    await pull(r);
+    const after = (await db.settings.get('me'))!;
+    expect(after.onboarded).toBe(true);
+    expect(after.dailyCount).toBe(40);
+  });
+
+  it('um item recusado pelo servidor fica na fila sem travar os demais', async () => {
+    const r = new FakeRemote('u1', true);
+    const realUpsert = r.upsert.bind(r);
+    r.upsert = async (table, rows, onConflict) => {
+      if (table === 'questions') throw new Error('duplicate key value violates unique constraint "questions_content_hash_key"');
+      return realUpsert(table, rows, onConflict);
+    };
+    await db.outbox.clear();
+    const q = makeQuestion({ id: crypto.randomUUID(), examId: 'e1', area: 'clinica' });
+    await upsertQuestions([q]);
+    await saveSettings({ dailyCount: 15 });
+    const rep = await syncNow(r);
+    expect(rep.error).toMatch(/recusado/);
+    expect(r.tables.get('user_settings')?.length).toBe(1);
+    const left = await db.outbox.toArray();
+    expect(left.map((o) => o.table)).toEqual(['catalog:questions']);
   });
 });

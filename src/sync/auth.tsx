@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { db } from '../data/db';
 import { resetCursors, syncNow, type SyncReport } from './engine';
-import { backendConfigured, getSupabase, supabaseRemote } from './supabase';
+import { appUrl, backendConfigured, getSupabase, supabaseRemote } from './supabase';
 
 interface AuthState {
   configured: boolean;
@@ -37,6 +37,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [lastSync, setLastSync] = useState<SyncReport | null>(null);
   const [pending, setPending] = useState(0);
   const adminRef = useRef(false);
+  // A sincronização espera o papel (admin) e a troca de conta serem resolvidos: sem isso, a primeira
+  // sincronização ao abrir o app rodaria como usuário comum e com os cursores da conta anterior.
+  const readyRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     db.meta.get('lastSync').then((m) => m && setLastSync(m.value as SyncReport));
@@ -60,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       adminRef.current = false;
       return;
     }
-    (async () => {
+    readyRef.current = (async () => {
       const prev = (await db.meta.get('syncUser'))?.value;
       if (prev && prev !== session.user.id) await resetCursors();
       await db.meta.put({ key: 'syncUser', value: session.user.id });
@@ -68,13 +71,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const admin = data?.role === 'admin';
       adminRef.current = admin;
       setIsAdmin(admin);
-    })();
+    })().catch(() => {
+      adminRef.current = false; // sem conexão: sincroniza como usuário comum (o catálogo fica na fila)
+    });
   }, [sb, session]);
 
   const sync = useCallback(async () => {
     if (!sb || !session || !navigator.onLine) return;
     setSyncing(true);
     try {
+      await readyRef.current;
       const rep = await syncNow(supabaseRemote(sb, session.user.id, adminRef.current));
       setLastSync(rep);
       setPending(await db.outbox.count());
@@ -118,12 +124,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async signUp(email, password) {
         if (!sb) return 'Servidor não configurado.';
-        const { error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
+        const { error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: appUrl() } });
         return error ? traduz(error.message) : null;
       },
       async magicLink(email) {
         if (!sb) return 'Servidor não configurado.';
-        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin } });
+        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: appUrl() } });
         return error ? traduz(error.message) : null;
       },
       async signOut() {
@@ -145,7 +151,7 @@ export function requestSync() {
 function traduz(msg: string) {
   if (/invalid login/i.test(msg)) return 'E-mail ou senha incorretos.';
   if (/already registered/i.test(msg)) return 'Este e-mail já tem conta. Use "Entrar".';
-  if (/password should be/i.test(msg)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (/password should be/i.test(msg)) return 'A senha precisa ter pelo menos 8 caracteres.';
   if (/email not confirmed/i.test(msg)) return 'Confirme seu e-mail pelo link enviado antes de entrar.';
   if (/rate limit/i.test(msg)) return 'Muitas tentativas. Aguarde alguns minutos.';
   return msg;
