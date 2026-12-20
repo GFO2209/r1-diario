@@ -1,5 +1,7 @@
 # R1 Diário: questões e simulados para residência médica (PWA)
 
+**App publicado:** https://gfo2209.github.io/r1-diario/
+
 Treinador diário pessoal: monta simulados personalizados com questões de provas anteriores das instituições escolhidas, corrige, explica os erros e acompanha a evolução. Interface em português, tema claro/escuro, instalável no iPhone, Android e desktop, e funciona offline.
 
 > **Sobre o banco de questões.** O app **não vem com questões oficiais**. Ele traz ferramentas para importar provas a partir de PDFs e arquivos que você tem o direito de usar (provas públicas das bancas, material autorizado). O pacote de **22 questões de demonstração** é autoral, marcado como "Demonstração (não oficial)" em todas as telas, e só entra nos simulados se você ativar a opção.
