@@ -82,7 +82,8 @@ docs/telas/                           capturas de tela (iPhone e desktop)
   - cadastro e edição manual;
   - catálogo de provas, instituições e bancas;
   - detecção de duplicatas (exatas e parecidas);
-  - revisão manual obrigatória antes de publicar.
+  - revisão manual obrigatória antes de publicar;
+  - **apagar questões** (Questões → Banco de questões → **Selecionar**): as marcadas, todas as da lista filtrada (ex.: uma prova inteira) ou o banco inteiro (pede para digitar APAGAR). As respostas já dadas continuam no Desempenho; favoritas, sinalizações e caderno de erros dessas questões saem junto. Para administradores, a exclusão vale também no servidor e chega aos outros aparelhos na sincronização seguinte.
 
 ### Origem das questões
 

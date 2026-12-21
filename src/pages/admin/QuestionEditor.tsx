@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../data/db';
-import { clearFlag, deleteQuestion, findExactDuplicate, upsertQuestions } from '../../data/repo';
+import { clearFlag, deleteQuestions, findExactDuplicate, upsertQuestions } from '../../data/repo';
 import type { Exam, ManualCommentary, Question, QuestionImage } from '../../domain/types';
 import { contentHash, uid } from '../../domain/util';
 import { buildReference, publishProblems, type Draft, type ExamMeta } from '../../importer/drafts';
@@ -208,13 +208,12 @@ export default function QuestionEditor() {
           <Button
             variant="danger"
             onClick={async () => {
-              if (!confirm('Remover esta questão do banco? Se ela já foi respondida, será apenas despublicada para preservar seu histórico.')) return;
-              const r = await deleteQuestion(original!.id);
-              setMsg({ tone: 'ok', text: r === 'apagada' ? 'Questão apagada.' : 'Questão despublicada (há respostas registradas).' });
-              if (r === 'apagada') nav('/admin', { replace: true });
+              if (!confirm('Apagar esta questão do banco? Suas respostas já registradas continuam contando no Desempenho.')) return;
+              await deleteQuestions([original!.id]);
+              nav('/admin', { replace: true });
             }}
           >
-            Remover
+            Apagar
           </Button>
         )}
         {!isNew && (

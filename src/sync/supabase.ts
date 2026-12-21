@@ -52,6 +52,32 @@ export function supabaseRemote(sb: SupabaseClient, userId: string, isAdmin: bool
       const { error } = await sb.from(table).delete().match(match);
       check(error, `apagar ${table}`);
     },
+    async removeIn(table, column, values) {
+      const { error } = await sb.from(table).delete().in(column, values);
+      check(error, `apagar ${table}`);
+    },
+    async listIds(table) {
+      // Pagina até vir uma página vazia: se o servidor limitar as linhas por resposta abaixo de PAGE,
+      // parar na primeira página curta faria questões existentes parecerem apagadas.
+      const out: string[] = [];
+      for (;;) {
+        const { data, error } = await sb.from(table).select('id').order('id').range(out.length, out.length + PAGE - 1);
+        check(error, `listar ${table}`);
+        const rows = (data ?? []) as { id: string }[];
+        if (!rows.length) break;
+        out.push(...rows.map((r) => r.id));
+      }
+      return out;
+    },
+    async imagePaths(questionIds) {
+      const { data, error } = await sb.from('question_images').select('storage_path').in('question_id', questionIds);
+      check(error, 'listar imagens');
+      return ((data ?? []) as { storage_path: string | null }[]).map((r) => r.storage_path).filter((p): p is string => !!p);
+    },
+    async removeImages(paths) {
+      const { error } = await sb.storage.from('question-images').remove(paths);
+      check(error, 'apagar imagens');
+    },
     async pull(table, since) {
       const out: Record<string, unknown>[] = [];
       let from = since ?? '1970-01-01T00:00:00Z';

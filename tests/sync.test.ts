@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/data/db';
-import { ensureSeed, getSettings, saveSettings, toggleFavorite, upsertExam, upsertQuestions, flagQuestion } from '../src/data/repo';
+import { deleteAllQuestions, deleteQuestions, ensureSeed, getSettings, saveSettings, toggleFavorite, upsertExam, upsertQuestions, flagQuestion } from '../src/data/repo';
+import type { Exam } from '../src/domain/types';
+import { dateKey } from '../src/domain/util';
+import { installDemoPack } from '../src/data/demoPack';
 import { pull, push, syncNow, type Remote } from '../src/sync/engine';
 import { makeQuestion } from './helpers';
 
@@ -36,6 +39,27 @@ class FakeRemote implements Remote {
   async remove(table: string, match: Row) {
     this.calls.push(`remove:${table}`);
     this.tables.set(table, this.t(table).filter((x) => !Object.entries(match).every(([k, v]) => x[k] === v)));
+  }
+  async removeIn(table: string, column: string, values: string[]) {
+    this.calls.push(`removeIn:${table}:${values.length}`);
+    const set = new Set(values);
+    this.tables.set(table, this.t(table).filter((x) => !set.has(x[column] as string)));
+    // Como no banco: apagar a questão apaga as linhas de figuras dela
+    if (table === 'questions') this.tables.set('question_images', this.t('question_images').filter((x) => !set.has(x.question_id as string)));
+  }
+  async listIds(table: string) {
+    this.calls.push(`listIds:${table}`);
+    return this.t(table).map((r) => r.id as string);
+  }
+  async imagePaths(questionIds: string[]) {
+    const set = new Set(questionIds);
+    return this.t('question_images')
+      .filter((r) => set.has(r.question_id as string) && r.storage_path)
+      .map((r) => r.storage_path as string);
+  }
+  async removeImages(paths: string[]) {
+    this.calls.push(`removeImages:${paths.length}`);
+    for (const p of paths) this.images.delete(p);
   }
   async pull(table: string, since: string | null) {
     return this.t(table)
@@ -172,3 +196,134 @@ describe('sincronização', () => {
     expect(left.map((o) => o.table)).toEqual(['catalog:questions']);
   });
 });
+
+const exam = (id: string): Exam => ({ id, institutionId: 'usp-sp', boardId: 'fuvest', processName: 'R1', year: 2026, examType: 'R1', sourceType: 'arquivo_usuario', sourceUrl: null, sourceNote: null, answerKeyStatus: 'definitivo', createdAt: 1, updatedAt: 1 });
+const sim = (id: string, over: Record<string, unknown>) =>
+  ({ id, kind: 'personalizado', title: 'x', dateKey: dateKey(), createdAt: 1, updatedAt: 1, questionIds: [], answers: {}, timeSpentMs: {}, currentIndex: 0, status: 'em_andamento', startedAt: null, finishedAt: null, elapsedMs: 0, timerEnabled: false, warnings: [], filters: null, result: null, ...over }) as never;
+
+/** Prova com 3 questões já enviada ao servidor por um administrador. */
+async function publishedExam(admin: FakeRemote) {
+  const e = exam(crypto.randomUUID());
+  const qs = [1, 2, 3].map(() => makeQuestion({ id: crypto.randomUUID(), examId: e.id, area: 'clinica' }));
+  await upsertExam(e);
+  await upsertQuestions(qs);
+  await db.images.put({ id: 'img1', questionId: qs[0].id, mime: 'image/png', blob: new Blob(['x']) });
+  await upsertQuestions([{ ...qs[0], imageIds: ['img1'] }]);
+  await push(admin);
+  return { e, qs };
+}
+
+describe('apagar questões do banco', () => {
+  it('apaga as selecionadas, mantém o histórico de respostas e limpa marcações e caderno de erros', async () => {
+    await db.outbox.clear();
+    const admin = new FakeRemote('adm', true);
+    const { qs } = await publishedExam(admin);
+    const [a, b, c] = qs;
+    await db.attempts.put({ id: `s1:${a.id}`, simuladoId: 's1', questionId: a.id, chosen: 'B', correct: false, timeMs: 1, answeredAt: 1, dateKey: '2026-12-01', area: 'clinica', topic: null, institutionId: 'usp-sp', updatedAt: 1 });
+    await db.reviews.put({ questionId: a.id, wrongCount: 1, correctCount: 0, streak: 0, intervalDays: 1, ease: 2.3, dueDate: '2026-12-02', lastResult: 'errado', lastSeenAt: 1, firstWrongAt: 1, status: 'pendente', updatedAt: 1 });
+    await toggleFavorite(b.id);
+    await push(admin);
+    expect(admin.tables.get('review_states')).toBeUndefined(); // revisões vão junto com o simulado; aqui só a marcação
+    expect(admin.tables.get('question_marks')!.length).toBe(1);
+
+    const res = await deleteQuestions([a.id, b.id]);
+    expect(res).toEqual({ deleted: 2, exams: 0 });
+    expect((await db.questions.toArray()).filter((q) => q.origin !== 'demonstracao').map((q) => q.id)).toEqual([c.id]);
+    expect(await db.images.get('img1')).toBeUndefined();
+    expect(await db.reviews.get(a.id)).toBeUndefined();
+    expect(await db.marks.get(b.id)).toBeUndefined();
+    expect(await db.attempts.count()).toBe(1); // o Desempenho continua contando
+
+    admin.calls = [];
+    await push(admin);
+    expect(admin.calls).toContain('removeIn:questions:2'); // um pedido só para o lote
+    expect(admin.calls).toContain('removeImages:1');
+    expect(admin.tables.get('questions')!.map((r) => r.id)).toEqual([c.id]);
+    expect(admin.tables.get('question_images')!.length).toBe(0);
+    expect(admin.tables.get('question_marks')!.length).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('apagar tudo apaga também a prova que ficou vazia, aqui e no servidor', async () => {
+    await db.outbox.clear();
+    const admin = new FakeRemote('adm', true);
+    await publishedExam(admin);
+    await installDemoPack();
+    await db.outbox.clear(); // o pacote de demonstração não vai ao servidor
+    const demo = await db.questions.where('origin').equals('demonstracao').count();
+    expect(demo).toBeGreaterThan(0);
+    const res = await deleteAllQuestions({ includeDemo: false });
+    expect(res).toEqual({ deleted: 3, exams: 1 });
+    // as de demonstração, desligadas, ficam; com elas ligadas, vão junto
+    expect(await db.questions.count()).toBe(demo);
+    expect((await deleteAllQuestions({ includeDemo: true })).deleted).toBe(demo);
+    expect(await db.questions.count()).toBe(0);
+    expect(await db.exams.filter((e) => e.id !== 'demo-exam').count()).toBe(0);
+    await push(admin);
+    expect(admin.tables.get('questions')!.length).toBe(0);
+    expect(admin.tables.get('exams')!.length).toBe(0);
+    expect(await db.outbox.count()).toBe(0); // exclusões de itens só locais (demonstração) não travam a fila
+  });
+
+  it('depois de apagar, a mesma prova pode ser enviada de novo ao servidor', async () => {
+    await db.outbox.clear();
+    const admin = new FakeRemote('adm', true);
+    const realUpsert = admin.upsert.bind(admin);
+    // como no servidor: o conteúdo da questão é único
+    admin.upsert = async (table, rows, onConflict) => {
+      if (table === 'questions') for (const r of rows) if (admin.tables.get('questions')?.some((x) => x.content_hash === r.content_hash && x.id !== r.id)) throw new Error('duplicate key value violates unique constraint "questions_content_hash_key"');
+      return realUpsert(table, rows, onConflict);
+    };
+    const { e, qs } = await publishedExam(admin);
+    await deleteAllQuestions({ includeDemo: false });
+    // reimportação: mesmas questões, IDs novos
+    await upsertExam(e);
+    await upsertQuestions(qs.map((q) => ({ ...q, id: crypto.randomUUID() })));
+    const rep = await syncNow(admin);
+    expect(rep.error).toBeNull();
+    expect(admin.tables.get('questions')!.length).toBe(3);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('questão apagada no servidor some dos outros aparelhos; as que esperam envio ficam', async () => {
+    await db.outbox.clear();
+    const admin = new FakeRemote('adm', true);
+    const { qs } = await publishedExam(admin);
+    // outro aparelho do usuário comum: recebe as 3 do servidor e tem 1 importada só nele
+    await db.delete();
+    await db.open();
+    await ensureSeed();
+    await db.outbox.clear();
+    const user = new FakeRemote('u1', false);
+    user.tables = admin.tables;
+    await pull(user);
+    expect(await db.questions.where('examId').equals(qs[0].examId).count()).toBe(3);
+    const local = makeQuestion({ id: crypto.randomUUID(), examId: 'e-local', area: 'go' });
+    await upsertQuestions([local]);
+
+    // o administrador apaga duas no servidor
+    admin.tables.set('questions', admin.tables.get('questions')!.filter((r) => r.id === qs[2].id));
+    await pull(user);
+    const ids = (await db.questions.toArray()).filter((q) => q.origin !== 'demonstracao').map((q) => q.id).sort();
+    expect(ids).toEqual([qs[2].id, local.id].sort());
+  });
+
+  it('simulados não começados deixam de usar as questões apagadas; os começados ficam como estão', async () => {
+    await db.outbox.clear();
+    const qs = [1, 2, 3].map(() => makeQuestion({ id: crypto.randomUUID(), area: 'clinica' }));
+    await upsertQuestions(qs);
+    const ids = qs.map((q) => q.id);
+    await db.simulados.bulkPut([
+      sim('hoje', { kind: 'diario', questionIds: ids }),
+      sim('pers', { questionIds: ids }),
+      sim('vazio', { questionIds: [ids[0]] }),
+      sim('comecado', { questionIds: ids, answers: { [ids[0]]: 'A' } }),
+    ]);
+    await deleteQuestions([ids[0]]);
+    expect(await db.simulados.get('hoje')).toBeUndefined(); // é gerado de novo com o banco atual
+    expect(await db.simulados.get('vazio')).toBeUndefined();
+    expect((await db.simulados.get('pers'))!.questionIds).toEqual(ids.slice(1));
+    expect((await db.simulados.get('comecado'))!.questionIds).toEqual(ids);
+  });
+});
+

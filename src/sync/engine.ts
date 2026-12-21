@@ -8,6 +8,7 @@
  */
 import type { Attempt, OutboxItem, QuestionImage, QuestionMark, ReviewState, Settings, Simulado } from '../domain/types';
 import { db } from '../data/db';
+import { purgeQuestions } from '../data/purge';
 import * as M from './mappers';
 
 type Row = Record<string, unknown>;
@@ -17,6 +18,13 @@ export interface Remote {
   isAdmin: boolean;
   upsert(table: string, rows: Row[], onConflict: string): Promise<void>;
   remove(table: string, match: Row): Promise<void>;
+  /** Apaga as linhas cuja coluna está entre os valores dados. */
+  removeIn(table: string, column: string, values: string[]): Promise<void>;
+  /** Todos os IDs da tabela visíveis para este usuário. */
+  listIds(table: string): Promise<string[]>;
+  /** Caminhos no armazenamento das figuras destas questões. */
+  imagePaths(questionIds: string[]): Promise<string[]>;
+  removeImages(paths: string[]): Promise<void>;
   insert(table: string, rows: Row[]): Promise<void>;
   /** Linhas com updated_at > since, em ordem crescente de updated_at. */
   pull(table: string, since: string | null): Promise<Row[]>;
@@ -24,12 +32,13 @@ export interface Remote {
   downloadImage(path: string): Promise<Blob | null>;
 }
 
-const USER_REMOTE: Record<string, { table: string; conflict: string; toRow: (x: never) => Row }> = {
-  settings: { table: 'user_settings', conflict: 'user_id', toRow: M.settingsToRow as (x: never) => Row },
-  simulados: { table: 'simulados', conflict: 'id', toRow: M.simuladoToRow as (x: never) => Row },
-  attempts: { table: 'attempts', conflict: 'user_id,id', toRow: M.attemptToRow as (x: never) => Row },
-  reviews: { table: 'review_states', conflict: 'user_id,question_id', toRow: M.reviewToRow as (x: never) => Row },
-  marks: { table: 'question_marks', conflict: 'user_id,question_id', toRow: M.markToRow as (x: never) => Row },
+/** `key`: coluna remota que corresponde à chave local (para apagar). */
+const USER_REMOTE: Record<string, { table: string; conflict: string; key: string; toRow: (x: never) => Row }> = {
+  settings: { table: 'user_settings', conflict: 'user_id', key: 'user_id', toRow: M.settingsToRow as (x: never) => Row },
+  simulados: { table: 'simulados', conflict: 'id', key: 'id', toRow: M.simuladoToRow as (x: never) => Row },
+  attempts: { table: 'attempts', conflict: 'user_id,id', key: 'id', toRow: M.attemptToRow as (x: never) => Row },
+  reviews: { table: 'review_states', conflict: 'user_id,question_id', key: 'question_id', toRow: M.reviewToRow as (x: never) => Row },
+  marks: { table: 'question_marks', conflict: 'user_id,question_id', key: 'question_id', toRow: M.markToRow as (x: never) => Row },
 };
 
 export interface SyncReport {
@@ -50,11 +59,34 @@ async function setCursor(key: string, rows: Row[]) {
   if (typeof last === 'string') await db.meta.put({ key: `cursor:${key}`, value: last });
 }
 
+const DELETE_CHUNK = 100;
+
 export async function push(remote: Remote): Promise<{ pushed: number; skippedCatalog: number; failed: string[] }> {
-  const items = await db.outbox.orderBy('seq').toArray();
+  let items = await db.outbox.orderBy('seq').toArray();
   let pushed = 0;
   let skippedCatalog = 0;
   const failed: string[] = [];
+
+  // Questões apagadas vão em lotes (apagar o banco inteiro seriam centenas de pedidos) e antes do
+  // resto da fila: assim uma prova reimportada não esbarra na versão antiga ainda no servidor.
+  if (remote.isAdmin) {
+    const deletes = items.filter((i) => i.table === 'catalog:questions' && i.op === 'delete');
+    items = items.filter((i) => !(i.table === 'catalog:questions' && i.op === 'delete'));
+    for (let k = 0; k < deletes.length; k += DELETE_CHUNK) {
+      const chunk = deletes.slice(k, k + DELETE_CHUNK);
+      try {
+        await removeQuestions(remote, chunk.map((i) => i.key));
+      } catch (e) {
+        const msg = (e as Error).message || String(e);
+        if (isNetworkError(msg)) throw e;
+        failed.push(msg);
+        continue;
+      }
+      await db.outbox.bulkDelete(chunk.map((i) => i.seq!));
+      pushed += chunk.length;
+    }
+  }
+
   for (const item of items) {
     if (item.table.startsWith('catalog:') && !remote.isAdmin) {
       skippedCatalog++;
@@ -78,11 +110,24 @@ export async function push(remote: Remote): Promise<{ pushed: number; skippedCat
 
 const isNetworkError = (msg: string) => /failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(msg);
 
+/** Apaga questões no servidor e, depois, as figuras delas no armazenamento. */
+async function removeQuestions(remote: Remote, ids: string[]) {
+  // Questões só deste aparelho (ex.: demonstração) não têm UUID e nunca foram ao servidor
+  const remoteIds = ids.filter(isUuid);
+  if (!remoteIds.length) return;
+  const paths = await remote.imagePaths(remoteIds);
+  await remote.removeIn('questions', 'id', remoteIds);
+  // Figura que sobrar no armazenamento não aparece em lugar nenhum; não vale travar a fila por ela
+  if (paths.length) await remote.removeImages(paths).catch(() => undefined);
+}
+
 async function pushItem(remote: Remote, item: OutboxItem) {
   const user = USER_REMOTE[item.table];
   if (user) {
     if (item.op === 'delete') {
-      await remote.remove(user.table, { id: item.key });
+      const match: Row = { user_id: remote.userId };
+      match[user.key] = item.key;
+      await remote.remove(user.table, match);
     } else {
       const row = { ...user.toRow(item.payload as never), user_id: remote.userId };
       await remote.upsert(user.table, [row], user.conflict);
@@ -100,10 +145,15 @@ async function pushItem(remote: Remote, item: OutboxItem) {
 
 async function pushCatalog(remote: Remote, table: string, key: string, op: 'upsert' | 'delete', payload: unknown) {
   if (table === 'exams') {
-    if (op === 'delete') await remote.remove('exams', { id: key });
-    else await remote.upsert('exams', [M.examToRow(payload as never)], 'id');
+    if (op === 'delete') {
+      if (!isUuid(key)) return;
+      // Se outra questão no servidor ainda usa a prova, ela fica lá: só não aparece mais neste aparelho
+      await remote.remove('exams', { id: key }).catch((e: Error) => {
+        if (!/foreign key|23503/i.test(e.message)) throw e;
+      });
+    } else await remote.upsert('exams', [M.examToRow(payload as never)], 'id');
   } else if (table === 'questions') {
-    if (op === 'delete') return remote.remove('questions', { id: key });
+    if (op === 'delete') return removeQuestions(remote, [key]);
     const q = payload as Parameters<typeof M.questionToRow>[0];
     if (q.origin === 'demonstracao') return;
     // A prova precisa existir antes da questão
@@ -141,6 +191,19 @@ async function hasPending(table: string, key: string) {
   );
 }
 
+/**
+ * O pull incremental só enxerga linhas novas ou alteradas, não as apagadas. Por isso, compara os
+ * IDs do servidor com os do aparelho: some daqui a questão que já esteve no servidor e foi apagada
+ * lá (por um administrador, em outro aparelho). Questões ainda na fila de envio (ex.: importadas por
+ * quem não é administrador, que ficam só no aparelho) e as de demonstração não são tocadas.
+ */
+async function dropQuestionsDeletedOnServer(remote: Remote) {
+  const onServer = new Set(await remote.listIds('questions'));
+  const pending = new Set((await db.outbox.where('table').equals('catalog:questions').toArray()).map((o) => o.key));
+  const gone = (await db.questions.filter((q) => q.origin !== 'demonstracao' && !onServer.has(q.id) && !pending.has(q.id)).toArray()).map((q) => q.id);
+  if (gone.length) await purgeQuestions(gone, false);
+}
+
 export async function pull(remote: Remote): Promise<number> {
   let pulled = 0;
 
@@ -161,6 +224,7 @@ export async function pull(remote: Remote): Promise<number> {
     await db.questions.put(q);
   }
   await setCursor('questions', qs);
+  await dropQuestionsDeletedOnServer(remote);
   const imgs = await remote.pull('question_images', await cursor('question_images'));
   for (const r of imgs) {
     const id = r.id as string;

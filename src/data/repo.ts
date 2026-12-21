@@ -17,6 +17,7 @@ import type {
 } from '../domain/types';
 import { dateKey, hashString, seededRng, uid } from '../domain/util';
 import { db, enqueue } from './db';
+import { purgeQuestions, type PurgeResult } from './purge';
 
 export const DEFAULT_SETTINGS: Settings = {
   id: 'me',
@@ -326,18 +327,15 @@ export async function upsertQuestions(questions: Question[]) {
   for (const q of questions) await enqueue('catalog:questions', q.id, q);
 }
 
-export async function deleteQuestion(id: string) {
-  const used = await db.attempts.where('questionId').equals(id).count();
-  if (used > 0) {
-    // Preserva o histórico: em vez de apagar, despublica
-    const q = await db.questions.get(id);
-    if (q) await upsertQuestions([{ ...q, status: 'rascunho', updatedAt: Date.now() }]);
-    return 'despublicada' as const;
-  }
-  await db.questions.delete(id);
-  await db.images.where('questionId').equals(id).delete();
-  await enqueue('catalog:questions', id, null, 'delete');
-  return 'apagada' as const;
+/** Apaga questões do banco. O histórico de respostas é mantido (ver purgeQuestions). */
+export async function deleteQuestions(ids: string[]): Promise<PurgeResult> {
+  return purgeQuestions(ids, true);
+}
+
+/** Apaga todas as questões do banco (publicadas e rascunhos); as de demonstração só se estiverem em uso. */
+export async function deleteAllQuestions(opts: { includeDemo: boolean }): Promise<PurgeResult> {
+  const ids = (await db.questions.filter((q) => opts.includeDemo || q.origin !== 'demonstracao').toArray()).map((q) => q.id);
+  return purgeQuestions(ids, true);
 }
 
 /** Backup completo (dados do usuário + banco local) em JSON. */

@@ -78,6 +78,16 @@ export async function enqueue(table: string, key: string, payload: unknown, op: 
   if (table.startsWith('catalog:')) scheduleCatalogSync();
 }
 
+/** Versão em lote de `enqueue`, para centenas de registros de uma vez (ex.: apagar o banco inteiro). */
+export async function enqueueMany(table: string, items: { key: string; op: 'upsert' | 'delete'; payload?: unknown }[]) {
+  if (!items.length) return;
+  const keys = new Set(items.map((i) => i.key));
+  await db.outbox.where('table').equals(table).filter((o) => keys.has(o.key)).delete();
+  const now = Date.now();
+  await db.outbox.bulkAdd(items.map((i) => ({ table, key: i.key, op: i.op, payload: i.payload ?? null, createdAt: now })));
+  if (table.startsWith('catalog:')) scheduleCatalogSync();
+}
+
 /** Mudanças no banco de questões (ex.: publicar uma prova) disparam uma sincronização logo em seguida. */
 let catalogSyncTimer: ReturnType<typeof setTimeout> | undefined;
 function scheduleCatalogSync() {
